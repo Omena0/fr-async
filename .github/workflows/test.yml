@@ -32,7 +32,7 @@ jobs:
           test_status=${PIPESTATUS[0]}
           set -e
 
-          score=$(grep -oP 'General score: \K[0-9.]+' /tmp/test_output.txt)
+          score=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/test_output.txt | grep -oP 'General score: \K[0-9.]+')
 
           if [ "$test_status" -eq 0 ]; then
             status=passing
