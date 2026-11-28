@@ -8,7 +8,6 @@ Results are saved after each commit.
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
