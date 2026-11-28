@@ -1209,6 +1209,96 @@
         "commit": "45a77126e40a623d7c0b3c7c5b2f312c1c330a03"
       },
       "gh_actions": null
+    },
+    "3f92e8c0b02f395b3be8ae1df6f6767fa0756065": {
+      "local": {
+        "timestamp": "2026-11-28T20:14:29.528240+00:00",
+        "score": 82.44608597283722,
+        "passed": true,
+        "tests_passed": 40,
+        "total_tests": 40,
+        "metrics": {
+          "timer maximum lateness": {
+            "value": 0.00016509269999992167,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 2.0
+          },
+          "periodic timer maximum lateness": {
+            "value": 0.00015932190000050617,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 2.0
+          },
+          "concurrent timer maximum lateness": {
+            "value": 0.0019537927999997333,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.5
+          },
+          "thread wakeup maximum lateness": {
+            "value": 0.0008889057000033062,
+            "target": 0,
+            "scale": 0.004,
+            "weight": 1.5
+          },
+          "64-timer fan-out lateness": {
+            "value": 0.0010977133000010897,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.0
+          },
+          "thread parallelism overhead": {
+            "value": 0.00044475299999973403,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.0
+          },
+          "as completed first result latency": {
+            "value": 0.0010384516000003427,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.5
+          },
+          "as completed batch overhead": {
+            "value": 0.0005,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.0
+          },
+          "high task count overhead": {
+            "value": 4.293956250001063e-05,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.0
+          },
+          "mixed thread/timer workload": {
+            "value": 0.0006118699999990374,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.0
+          },
+          "extreme task count overhead": {
+            "value": 0.0003596297498999998,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 2.0
+          },
+          "extreme timer fan-out lateness": {
+            "value": 6.032643440000811e-05,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 2.0
+          },
+          "extreme thread pool overhead": {
+            "value": 0.00014095091039999618,
+            "target": 0,
+            "scale": 0.002,
+            "weight": 1.0
+          }
+        }
+      },
+      "gh_actions": null
     }
   }
 }
