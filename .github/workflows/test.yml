@@ -27,16 +27,24 @@ jobs:
       - name: Run test suite
         id: test
         run: |
-          python -m fr_async.test | tee /tmp/test_output.txt
+          set +e
+          python -m fr_async.test 2>&1 | tee /tmp/test_output.txt
+          test_status=${PIPESTATUS[0]}
+          set -e
+
           score=$(grep -oP 'General score: \K[0-9.]+' /tmp/test_output.txt)
-          echo "score=$score" >> $GITHUB_OUTPUT
-          if grep -q "All tests passed" /tmp/test_output.txt; then
-            echo "status=passing" >> $GITHUB_OUTPUT
-            color="brightgreen"
+
+          if [ "$test_status" -eq 0 ]; then
+            status=passing
+            color=brightgreen
           else
-            echo "status=failing" >> $GITHUB_OUTPUT
-            color="red"
+            status=failing
+            color=red
           fi
+
+          echo "score=$score" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
           mkdir -p .github/badges
           cat > .github/badges/test-score.json <<EOF
           {"schemaVersion":1,"label":"Test","message":"${score}%","color":"${color}"}
