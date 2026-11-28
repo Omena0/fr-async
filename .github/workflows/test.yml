@@ -43,10 +43,25 @@ jobs:
           EOF
 
       - name: Commit test data and badge
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
+
           git add .test_data.json .github/badges/test-score.json
-          git diff --cached --quiet || git commit -m "Update test score data and badge"
-          git push
+
+          if git diff --cached --quiet; then
+            echo "No score changes to commit"
+            exit 0
+          fi
+
+          git commit -m "Update test score data and badge"
+
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main && exit 0
+          done
+
+          echo "Failed to push after 3 attempts"
+          exit 1
