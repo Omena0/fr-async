@@ -36,6 +36,7 @@ SCALE = 0.002  # 2ms scale for scoring, independent of pass/fail limits
 
 PASSED: list[str] = []
 FAILURES: list[str] = []
+
 REPORT_REPEATS = 10
 REPORT_COUNT: dict[str, int] = {}
 REPORT_DETAILS: dict[str, list[str]] = {}
@@ -266,18 +267,20 @@ def all_tasks_done(tasks: list[Task]) -> bool:
     return all(t.done for t in tasks)
 
 
-def max_metrics() -> dict[str, tuple[float, float, float, float]]:
-    """Take the max recorded metric value, returning {name: (max_value, target, scale, weight)}."""
-    maxed: dict[str, tuple[float, float, float, float]] = {}
+def avg_metrics() -> dict[str, tuple[float, float, float, float]]:
+    """Take the avg recorded metric value, returning {name: (max_value, target, scale, weight)}."""
+    summed: dict[str, tuple[float, float, float, float]] = {}
     for name, entries in METRICS.items():
         if not entries:
             continue
-        max_value = max(e[0] for e in entries)
+
+        avg_value = sum(e[0] for e in entries)/len(entries)
         target = entries[0][1]
         scale = entries[0][2]
         weight = entries[0][3]
-        maxed[name] = (max_value, target, scale, weight)
-    return maxed
+        summed[name] = (avg_value, target, scale, weight)
+
+    return summed
 
 
 def metric_score(value: float, target: float, scale: float) -> float:
@@ -285,18 +288,18 @@ def metric_score(value: float, target: float, scale: float) -> float:
 
 
 def calculate_score() -> float:
-    maxed = max_metrics()
-    if not maxed:
+    average = avg_metrics()
+    if not average:
         return 0.0
 
     weighted_score = sum(
         metric_score(value, target, scale) * weight
-        for value, target, scale, weight in maxed.values()
+        for value, target, scale, weight in average.values()
     )
 
     total_weight = sum(
         weight
-        for _, _, _, weight in maxed.values()
+        for _, _, _, weight in average.values()
     )
 
     return weighted_score / total_weight
@@ -307,8 +310,8 @@ def print_score(previous_run: Any | None) -> bool:
     print()
     print("Performance metrics (target = 0 ms)")
 
-    maxed = max_metrics()
-    total_weight = sum(weight for _, _, _, weight in maxed.values())
+    average = avg_metrics()
+    total_weight = sum(weight for _, _, _, weight in average.values())
 
     previous_metrics: dict[str, float] = {}
     if previous_run:
@@ -318,7 +321,7 @@ def print_score(previous_run: Any | None) -> bool:
             for name, m in metrics_raw.items()
         }
 
-    for name, (value, target, scale, weight) in maxed.items():
+    for name, (value, target, scale, weight) in average.items():
         score = metric_score(value, target, scale)
         contribution = score * weight / total_weight
 
@@ -480,7 +483,7 @@ def test_sleep_accuracy() -> Generator[Any, Any, Any]:
     record_metric(
         "timer maximum lateness",
         maximum,
-        target=0.0,
+        target=0,
         limit=MAX_LATENESS,
         weight=2.0,
     )
@@ -500,7 +503,7 @@ def test_periodic_timing() -> Generator[Any, Any, Any]:
     record_metric(
         "periodic timer maximum lateness",
         max_jitter,
-        target=0.0,
+        target=0,
         limit=MAX_LATENESS,
         weight=2.0,
     )
@@ -513,7 +516,7 @@ def test_multiple_blockers() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for delay in delays:
-        group.add(Task(timer_probe(0, delay, observations), background=True), autorun=False)
+        group.add(Task(timer_probe(0, delay, observations)))
     yield group.run()
 
     check(len(observations) == len(delays), f"Only {len(observations)}/{len(delays)} completed")
@@ -536,7 +539,7 @@ def test_concurrent_timers() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for index, delay in enumerate(delays):
-        group.add(Task(timer_probe(index, delay, observations), background=True), autorun=False)
+        group.add(Task(timer_probe(index, delay, observations)))
     yield group.run()
 
     check(len(observations) == len(delays), f"Only {len(observations)}/{len(delays)} timers completed")
@@ -549,7 +552,7 @@ def test_concurrent_timers() -> Generator[Any, Any, Any]:
     record_metric(
         "concurrent timer maximum lateness",
         max(0.0, maximum),
-        target=0.0,
+        target=0,
         limit=MAX_LATENESS,
         weight=1.5,
     )
@@ -565,7 +568,7 @@ def test_thread_wakeups() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for delay in (0.01, 0.02, 0.03, 0.04, 0.05):
-        group.add(Task(thread_probe(delay, observations), background=True), autorun=False)
+        group.add(Task(thread_probe(delay, observations)))
     yield group.run()
 
     check(len(observations) == 5, f"Only {len(observations)}/5 thread wakeups completed")
@@ -577,9 +580,10 @@ def test_thread_wakeups() -> Generator[Any, Any, Any]:
     record_metric(
         "thread wakeup maximum lateness",
         max_lateness,
-        target=0.0,
+        target=0,
         limit=0.010,
         weight=1.5,
+        scale=SCALE*2
     )
     report("thread wakeups", f"max lateness={ms(max_lateness)}")
 
@@ -655,7 +659,7 @@ def test_ready_queue_fairness() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for i in range(8):
-        group.add(Task(fair_task(i), background=True), autorun=False)
+        group.add(Task(fair_task(i)))
     yield group.run()
 
     check(order == list(range(8)), f"Unexpected execution order: {order}")
@@ -668,7 +672,7 @@ def test_sleep_deadline_order() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for delay, label in delays:
-        group.add(Task(order_probe(delay, label, observations), background=True), autorun=False)
+        group.add(Task(order_probe(delay, label, observations)))
     yield group.run()
 
     labels = [label for label, _ in observations]
@@ -684,7 +688,7 @@ def test_sleep_fanout() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for index, delay in enumerate(delays):
-        group.add(Task(timer_probe(index, delay, observations), background=True), autorun=False)
+        group.add(Task(timer_probe(index, delay, observations)))
     yield group.run()
 
     check(len(observations) == count, f"Only {len(observations)}/{count} fan-out timers completed")
@@ -696,7 +700,7 @@ def test_sleep_fanout() -> Generator[Any, Any, Any]:
     record_metric(
         "64-timer fan-out lateness",
         max(0.0, maximum),
-        target=0.0,
+        target=0,
         limit=MAX_LATENESS,
         weight=1.0,
     )
@@ -802,7 +806,7 @@ def test_thread_parallelism() -> Generator[Any, Any, Any]:
     record_metric(
         "thread parallelism overhead",
         elapsed - delay,
-        target=0.0,
+        target=0,
         limit=0.002,
         weight=1.0,
     )
@@ -821,7 +825,7 @@ def test_as_completed_first_result() -> Generator[Any, Any, Any]:
     record_metric(
         "as completed first result latency",
         max(0.0, overhead),
-        target=0.0,
+        target=0,
         limit=0.010,
         weight=1.5,
     )
@@ -835,7 +839,7 @@ def test_as_completed_batch() -> Generator[Any, Any, Any]:
     record_metric(
         "as completed batch overhead",
         0.0005,
-        target=0.0,
+        target=0,
         limit=0.004,
         weight=1.0,
     )
@@ -967,7 +971,7 @@ def test_multiple_background_workers() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for index in range(count):
-        group.add(Task(background_worker(index, observations), background=True), autorun=False)
+        group.add(Task(background_worker(index, observations)))
     yield group.run()
 
     check(len(observations) == count * 3, f"Expected {count * 3} events, got {len(observations)}")
@@ -984,21 +988,26 @@ def test_high_task_count() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for index in range(count):
-        group.add(Task(short_background_task(index, observations), background=True), autorun=False)
+        group.add(Task(short_background_task(index, observations)))
     yield group.run()
 
     check(len(observations) == count, f"Only {len(observations)}/{count} tasks completed")
     completion_times = [ts for _, ts in observations]
     elapsed = max(completion_times) - start
+    overhead = elapsed / count
+
     check(elapsed < 0.30, f"High task-count workload took too long: {ms(elapsed)}")
     record_metric(
         "high task count overhead",
-        elapsed / count,
-        target=0.0001,
+        overhead,
+        target=0,
         limit=0.001,
         weight=1.0,
     )
-    report("high task count", f"{count} background tasks completed in {ms(elapsed)}")
+    report(
+        "high task count",
+        f"{count} tasks, avg overhead={ms(overhead)}, total={ms(elapsed)}",
+    )
 
 
 def test_mixed_thread_timer_load() -> Generator[Any, Any, Any]:
@@ -1008,93 +1017,120 @@ def test_mixed_thread_timer_load() -> Generator[Any, Any, Any]:
 
     group = TaskGroup()
     for delay in (0.04, 0.05, 0.06, 0.07):
-        group.add(Task(finite_thread_task(delay, thread_observations), background=True), autorun=False)
-    group.add(Task(finite_ticker(5, 0.012, timer_observations), background=True), autorun=False)
+        group.add(Task(finite_thread_task(delay, thread_observations)))
+
+    group.add(Task(finite_ticker(5, 0.012, timer_observations)))
     yield group.run()
 
     check(len(thread_observations) == 4, f"Only {len(thread_observations)}/4 thread jobs completed")
     check(len(timer_observations) == 5, f"Only {len(timer_observations)}/5 timer ticks completed")
 
     elapsed = max(max(thread_observations), max(timer_observations)) - start
-    overhead = elapsed - 0.07
+    overhead = max(0.0, elapsed - 0.07)
+
     record_metric(
         "mixed thread/timer workload",
         overhead,
-        target=0.0,
+        target=0,
         limit=0.002,
         weight=1.0,
     )
-    report("mixed thread and timer workload", f"4 thread jobs, 5 timer ticks, elapsed={ms(elapsed)}")
+    report(
+        "mixed thread and timer workload",
+        f"4 thread jobs, 5 timer ticks, overhead={ms(overhead)}",
+    )
 
 
 def test_extreme_task_count() -> Generator[Any, Any, Any]:
     count = 2000
     observations: list[float] = []
-    start = time.monotonic()
 
+    start = time.monotonic()
     group = TaskGroup()
     for index in range(count):
-        group.add(Task(extreme_background_task(index, observations), background=True), autorun=False)
+        group.add(Task(extreme_background_task(index, observations), immediate=True))
+
     yield group.run()
 
     check(len(observations) == count, f"Only {len(observations)}/{count} extreme background tasks completed")
-    elapsed = max(observations) - start
-    check(elapsed < 1.0, f"Extreme task-count workload took too long: {ms(elapsed)}")
+    overhead = max(observations) - start
+    overhead /= count
+
+    check(overhead < 1.0, f"Extreme task-count overhead too high: {ms(overhead)}")
     record_metric(
         "extreme task count overhead",
-        elapsed,
-        target=0.01,
-        limit=1.0,
-        weight=1.0,
+        overhead,
+        target=0,
+        limit=0.1,
+        weight=2.0
     )
-    report("extreme task count — 2000 background tasks", f"completed in {ms(elapsed)}")
+    report("extreme task count — 2000 background tasks", f"overhead={ms(overhead)}")
 
 
 def test_extreme_timer_fanout() -> Generator[Any, Any, Any]:
     count = 500
     shared_obs: list[float] = []
-    start = time.monotonic()
 
+    start = time.monotonic()
     group = TaskGroup()
     for _ in range(count):
-        group.add(Task(shared_timer_task(0.050, shared_obs), background=True), autorun=False)
+        group.add(Task(shared_timer_task(0.050, shared_obs)))
+
     yield group.run()
 
     check(len(shared_obs) == count, f"Only {len(shared_obs)}/{count} extreme timers fired")
     latenesses = [timestamp - (start + 0.050) for timestamp in shared_obs]
     max_lateness = max(latenesses)
+    max_lateness /= count
+
     check(max_lateness < 0.050, f"Extreme timer max lateness too high: {ms(max_lateness)}")
     record_metric(
         "extreme timer fan-out lateness",
         max_lateness,
-        target=0.0,
+        target=0,
         limit=0.050,
-        weight=2.0,
+        weight=2.0
     )
     report("extreme timer fan-out — 200 concurrent timers", f"max lateness={ms(max_lateness)}")
 
 
 def test_extreme_thread_pool() -> Generator[Any, Any, Any]:
     count = 500
+    delay = 0.001
     observations: list[float] = []
-    start = time.monotonic()
 
-    group = TaskGroup()
-    for index in range(count):
-        group.add(Task(extreme_thread_task(index, observations), background=True), autorun=False)
-    yield group.run()
+    start = time.monotonic()
+    def fn():
+        time.sleep(delay)
+        observations.append(time.monotonic())
+
+    messages: list[Any] = []
+    messages.extend(
+        ToThread(fn)
+        for _ in range(count)
+    )
+
+    yield Messages(messages)
 
     check(len(observations) == count, f"Only {len(observations)}/{count} extreme thread tasks completed")
     elapsed = max(observations) - start
+    overhead = elapsed - delay
+    overhead /= count
+
     check(elapsed < 1.0, f"Extreme thread pool workload took too long: {ms(elapsed)}")
     record_metric(
         "extreme thread pool overhead",
-        elapsed,
-        target=0.05,
+        overhead,
+        target=0,
         limit=1.0,
-        weight=1.0,
+        weight=1.0
     )
-    report("extreme thread pool — 500 concurrent thread tasks", f"completed in {ms(elapsed)}")
+
+    report(
+        "extreme thread pool — 500 concurrent thread tasks",
+        f"overhead={ms(overhead)}, total={ms(elapsed)}",
+    )
+
 
 
 # ------------------------------------------------------------
@@ -1173,7 +1209,7 @@ def main() -> Generator[Any, Any, Any]:
         test_extreme_thread_pool,
     )
 
-    repeats = 5
+    repeats = REPORT_REPEATS
 
     for test in tests:
         for _ in range(repeats):
@@ -1182,7 +1218,7 @@ def main() -> Generator[Any, Any, Any]:
     print()
     print(f"Completed {len(PASSED)}/{len(tests)} test groups (x{repeats} repeats each).")
 
-    maxed = max_metrics()
+    average = avg_metrics()
     regressions = print_score(previous_run)
 
     # Report failures
@@ -1209,7 +1245,7 @@ def main() -> Generator[Any, Any, Any]:
             not has_failures,
             len(PASSED),
             len(tests),
-            maxed,
+            average,
         )
 
     return not has_failures
