@@ -54,6 +54,7 @@ def timeout(seconds: float):
     task._timeout_started = False
     task._timeout_deadline = None
     task._timeout_expired = False
+    loop._start_task_timeout(task)
     try:
         yield
     finally:
