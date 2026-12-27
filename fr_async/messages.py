@@ -259,13 +259,13 @@ class ToProcess[T, **P](ToThread[T, P]):
 
 
 class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator[T]]]):
-    'Run thread operations and/or task groups, yielding results as they complete.'
+    'Run thread/process operations and/or task groups, yielding results as they complete.'
     __slots__ = ('completed', 'loop', 'operations', 'targets')
 
     _type = 'register'
     _reg_type = 'as_completed'
 
-    def __init__(self, *items: ToThread[T, Any] | Task[T], background: bool = False, timeout: float | None = None):
+    def __init__(self, *items: ToThread[T, Any] | ToProcess[T, Any] | Task[T], background: bool = False, timeout: float | None = None):
         'Store thread operations and task targets, initialize completion tracking.'
         super().__init__(background=background, timeout=timeout)
         self.operations: tuple[ToThread[T, Any] | ToProcess[T, Any], ...] = tuple(
@@ -279,7 +279,7 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
         self.loop: ExecutionLoop | None = None
 
     def register(self, task: Task):
-        'Submit all operations to the thread pool and register all task targets as joiners.'
+        'Submit operations to their respective executors and register task targets as joiners.'
         _loop: ExecutionLoop = getEventLoop()
         self.loop = _loop
 
@@ -309,7 +309,7 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
             self.resolve([])
 
     def receive(self, future: Future[Any]) -> bool:
-        'Record one thread future result and report whether iteration can begin.'
+        'Record one executor future result and report whether iteration can begin.'
         try:
             self.completed.append((future.result(), None))
         except BaseException as exc:
