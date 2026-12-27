@@ -6,7 +6,7 @@ not currently support free-threaded CPython. Use it for CPU-bound Python work;
 unlike [ToThread](to-thread.md), it does not share ordinary Python object
 identity or mutations with the caller.
 
-**Source:** [fr_async/messages.py](../../fr_async/messages.py)
+**Source:** [fr_async/messages.py:243](../../fr_async/messages.py:243)
 
 ## Installation
 
