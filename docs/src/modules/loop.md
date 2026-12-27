@@ -6,8 +6,8 @@ created loop.
 ## Public classes
 
 - [ExecutionLoop](../classes/execution-loop.md) — runs tasks, handles yielded
-  messages, and coordinates timers, sockets, and thread-pool completions.
-  [Source](fr_async/loop.py:70)
+  messages, and coordinates timers, sockets, thread-pool completions, and the
+  optional PyMizu process pool. [Source](fr_async/loop.py:76)
 
 ## Public functions
 
