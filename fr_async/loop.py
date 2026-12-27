@@ -81,7 +81,7 @@ class ExecutionLoop:
         process_workers: int | None = None,
     ):
         if process_workers is not None:
-            if isinstance(process_workers, bool) or not isinstance(process_workers, int):
+            if type(process_workers) is not int:
                 raise TypeError('process_workers must be an integer or None.')
             if process_workers < 1:
                 raise ValueError('process_workers must be at least 1.')
@@ -127,7 +127,7 @@ class ExecutionLoop:
 
         if self._process_executor is None:
             try:
-                from pymizu import PoolExecutor
+                from pymizu import PoolExecutor  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
             except ImportError as exc:
                 raise RuntimeError(
                     'ToProcess requires the optional dependency: '
@@ -140,7 +140,8 @@ class ExecutionLoop:
             if workers < 1:
                 raise ValueError('process_workers must be at least 1.')
 
-            self._process_executor = PoolExecutor.create(n_workers=workers)
+            pool_executor: Any = PoolExecutor
+            self._process_executor = cast(Executor, pool_executor.create(n_workers=workers))
 
         return self._process_executor
 
@@ -211,8 +212,9 @@ class ExecutionLoop:
 
     @staticmethod
     def _abandoned_completion_count(message: Message, remaining: int) -> int:
-        if message._reg_type == 'as_completed':
-            pending_targets = sum(not target.done for target in getattr(message, 'targets', ()))
+        if isinstance(message, AsCompleted):
+            as_completed = cast('AsCompleted[Any]', message)
+            pending_targets = sum(not target.done for target in as_completed.targets)
             return max(0, remaining - pending_targets)
         if message._reg_type in ('thread', 'process') or message._type == 'execute':
             return remaining
@@ -235,12 +237,12 @@ class ExecutionLoop:
                 message._pending_count = 0
 
             if isinstance(message, Collect):
-                self._cancel_collect_messages(message, task)
+                self._cancel_collect_messages(cast('Collect[Any]', message), task)
             message.resolve([])
 
         task.wait_for.clear()
 
-    def _cancel_collect_messages(self, message: Collect, task: Task) -> None:
+    def _cancel_collect_messages(self, message: Collect[Any], task: Task[Any]) -> None:
         'Cancel child message waits owned by a timed-out collection.'
         for child, waiter in tuple(message.message_waiters.items()):
             if child in waiter.wait_for:
@@ -249,7 +251,7 @@ class ExecutionLoop:
             self._remove_socket_wait(child)
             self._remove_join_wait(child, waiter)
             if isinstance(child, Collect):
-                self._cancel_collect_messages(child, waiter)
+                self._cancel_collect_messages(cast('Collect[Any]', child), waiter)
             remaining = child._pending_count
             if remaining:
                 abandoned = self._abandoned_completion_count(child, remaining)
@@ -280,7 +282,7 @@ class ExecutionLoop:
             self.pending -= remaining
             message._pending_count = 0
         if isinstance(message, Collect):
-            self._cancel_collect_messages(message, task)
+            self._cancel_collect_messages(cast('Collect[Any]', message), task)
         error = TaskTimeoutError(f'message {message!r} exceeded its {message.timeout}s timeout')
         message._collect_exception = error
         message.resolve([])
@@ -324,17 +326,22 @@ class ExecutionLoop:
 
     @staticmethod
     def _remove_join_wait(message: Message, task: Task) -> None:
-        targets = getattr(message, 'targets', ())
-        targets = (*targets, *(item for item in getattr(message, 'items', ()) if isinstance(item, Task)))
-        target = getattr(message, 'target', None)
-        if target is not None:
-            targets = (*targets, target)
+        targets: tuple[Task[Any], ...] = ()
+        if isinstance(message, AsCompleted):
+            targets = cast('AsCompleted[Any]', message).targets
+        elif isinstance(message, Collect):
+            targets = tuple(
+                item for item in cast('Collect[Any]', message).items
+                if isinstance(item, Task)
+            )
+        elif isinstance(message, TaskJoin):
+            targets = (cast('TaskJoin[Any]', message).target,)
+
         for joined_task in targets:
-            if hasattr(joined_task, '_joiners'):
-                joined_task._joiners[:] = [
-                    joiner for joiner in joined_task._joiners
-                    if joiner != (message, task)
-                ]
+            joined_task._joiners[:] = [
+                joiner for joiner in joined_task._joiners
+                if joiner != (message, task)
+            ]
 
     def process_event(self, key: SelectorKey, event: int):
         # Thread
