@@ -527,8 +527,8 @@ __all__ = [
     'Messages',
     'Sleep',
     'TaskJoin',
-    'ToThread',
     'ToProcess',
+    'ToThread',
     'WaitReadable',
     'WaitWritable',
 ]
