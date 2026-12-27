@@ -3,7 +3,7 @@
 A background-capable message that waits for all tasks in a group and returns
 their results in the order the tasks were supplied.
 
-**Source:** [fr_async/messages.py:331](fr_async/messages.py:331)
+**Source:** [fr_async/messages.py:376](fr_async/messages.py:376)
 
 ## Constructor
 
