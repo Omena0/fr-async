@@ -15,6 +15,7 @@ import shutil
 import subprocess
 from datetime import datetime, UTC
 import sysconfig
+from contextvars import ContextVar
 
 from .classes import Task, TaskGroup, Yieldable
 from .loop import ExecutionLoop
@@ -465,6 +466,28 @@ def shared_timer_task(delay: float, obs: list[float]) -> Generator[Any, Any, Any
 # Tests
 # ------------------------------------------------------------
 
+
+def test_contextvar_isolation() -> Generator[Any, Any, Any]:
+    value = ContextVar("fr_async_test_value", default="unset")
+    value.set("parent")
+
+    def worker(result: str) -> Generator[Any, Any, Any]:
+        check(value.get() == "parent", "Task did not inherit its creation context")
+        value.set(result)
+        yield None
+        yield Sleep(0.001)
+        return value.get()
+
+    first = Task(worker("first"))
+    second = Task(worker("second"))
+    first_result = yield first
+    second_result = yield second
+
+    check(first_result == "first", f"First task context was not preserved: {first_result!r}")
+    check(second_result == "second", f"Second task context was not isolated: {second_result!r}")
+    check(value.get() == "parent", f"Child task modified parent context: {value.get()!r}")
+    report("ContextVar task isolation", "inheritance, isolation, and resumption")
+    
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
     for name, delay in (("zero", 0), ("negative", -0.02), ("1ms", 0.001)):
@@ -1260,6 +1283,7 @@ def main() -> Generator[Any, Any, Any]:
     tests = (
         # Original tests
         test_sleep_edges,
+        test_contextvar_isolation,
         test_sleep_accuracy,
         test_periodic_timing,
         test_multiple_blockers,
