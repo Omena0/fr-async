@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 from datetime import datetime, UTC
+import sysconfig
 
 from .classes import Task, TaskGroup, Yieldable
 from .loop import ExecutionLoop
@@ -1237,6 +1238,14 @@ def main() -> Generator[Any, Any, Any]:
         test_extreme_timer_fanout,
         test_extreme_thread_pool,
     )
+
+    if sysconfig.get_config_var("Py_GIL_DISABLED"):
+        process_tests = {
+            test_process_result,
+            test_process_keyword_arguments,
+            test_process_as_completed,
+        }
+        tests = tuple(test for test in tests if test not in process_tests)
 
     repeats = REPORT_REPEATS
 
