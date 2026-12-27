@@ -43,7 +43,7 @@ def register_event(self: MessageWithSocket, task: Task, event: int):
 # Event loop messaging base classes
 class Message:
     """Base class for values yielded to the event loop to request an operation."""
-    __slots__ = ('_pending_count', '_resolved', 'timeout')
+    __slots__ = ('_callbacks', '_collect_result', '_pending_count', '_resolved', 'timeout')
 
     _type = 'None'
     _reg_type = 'None'
@@ -52,6 +52,8 @@ class Message:
         'Initialize the message as unresolved, with an optional per-message timeout.'
         self._resolved = False
         self._pending_count = 1
+        self._callbacks: list[Callable[[Message], Any]] = []
+        self._collect_result: Any = None
         self.timeout: float | None = timeout
 
     def __repr__(self) -> str:
@@ -78,10 +80,22 @@ class Message:
         """Return whether the event loop has completed this message."""
         return self._resolved
 
+    def add_done_callback(self, callback: Callable[[Message], Any]) -> None:
+        'Call callback once when this message resolves.'
+        if self.is_resolved():
+            callback(self)
+        else:
+            self._callbacks.append(callback)
+
     def resolve(self, events: list[Any]) -> None:
-        'Mark the message as resolved.'
+        'Mark the message as resolved and notify composite-message listeners.'
+        if self._resolved:
+            return
         self._resolved = True
         log(f"{self.__class__.__name__} resolved: {events}")
+        callbacks, self._callbacks = self._callbacks, []
+        for callback in callbacks:
+            callback(self)
 
     def register(self, task: Task) -> Any:
         """Register this message with the event loop for a task."""
@@ -216,6 +230,7 @@ class ToThread[T, **P](BackgroundMessage, YieldTypeIs[T]):
     __slots__ = ('args', 'func', 'future', 'kwargs', 'result')
 
     _type = 'register'
+    _reg_type = 'thread'
     @overload
     def __init__(self, func: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> None:
         """Typing overload for calls matching the wrapped callable."""
@@ -398,42 +413,60 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         )
 
     def register(self, task: Task[T]):
-        'Register all items; existing results are captured immediately, pending ones await resolution.'
+        'Register task targets and route child messages through the event loop.'
         self.loop = getEventLoop()
 
         for index, item in enumerate(self.items):
             if isinstance(item, Task):
                 if item.done:
-                    self.results[index] = item.exception if item.exception is not None else item.result
+                    self._item_completed(index, item.result, item.exception, task)
                 else:
                     item._joiners.append((self, task))
-            # item is a Message
             elif item.is_resolved():
-                self.results[index] = None  # messages don't carry a result directly
+                self._item_completed(index, item._collect_result, None, task)
             else:
-                item.register(task)
+                item.add_done_callback(
+                    lambda message, index=index, waiter=task:
+                        self._message_completed(index, message, waiter)
+                )
+                self.loop.handle_message(task, item)
 
         if not self._pending_count:
-            if self.mode == 'completed':
-                task.return_value(iter(self))
-            else:
-                task.return_value(self.results)
-            self.resolve([])
+            self._finish_registration(task)
 
-    def task_completed(self, target: Task[T], waiter: Task) -> None:
-        'Store a completed task result and wake the waiter when all items finish.'
-        index = self.indices.get(id(target))
-        if index is not None:
-            self.results[index] = target.exception if target.exception is not None else target.result
+    def _item_completed(
+        self,
+        index: int,
+        result: Any,
+        exception: BaseException | None,
+        waiter: Task,
+    ) -> None:
+        self.results[index] = exception if exception is not None else result
         self._pending_count -= 1
         if self.mode == 'completed':
-            self.completed.append((target.result, target.exception))
+            self.completed.append((result, exception))
             if not self.is_resolved():
                 self.resolve([])
                 waiter.return_value(iter(self))
         elif not self._pending_count:
             self.resolve([])
             waiter.return_value(self.results)
+
+    def _message_completed(self, index: int, message: Message, waiter: Task) -> None:
+        self._item_completed(index, message._collect_result, None, waiter)
+
+    def _finish_registration(self, task: Task) -> None:
+        if self.mode == 'completed':
+            task.return_value(iter(self))
+        else:
+            task.return_value(self.results)
+        self.resolve([])
+
+    def task_completed(self, target: Task[T], waiter: Task) -> None:
+        'Store a completed task result and wake the waiter when collection is ready.'
+        index = self.indices.get(id(target))
+        if index is not None:
+            self._item_completed(index, target.result, target.exception, waiter)
 
     def __iter__(self) -> Generator[T]:
         'Yield results in completion order (mode="completed") while driving the event loop.'
