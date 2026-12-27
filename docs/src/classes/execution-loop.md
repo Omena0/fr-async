@@ -27,7 +27,7 @@ Construction also makes this instance the module-level loop returned by
 - `scheduler` is the scheduler instance.
 - `selector` is the platform default socket selector.
 - `running` controls the main loop while `run()` is active.
-- `pending` counts outstanding timer, socket, join, and thread work.
+- `pending` counts outstanding timer, socket, join, thread, and process work.
 - `running_tasks` contains tasks currently being advanced.
 - `executor` is the `ThreadPoolExecutor` used for blocking operations.
 - `process_workers` configures the optional PyMizu worker count.
