@@ -25,7 +25,7 @@ The module's `__all__` contains the following classes:
 - [Accept](../classes/accept.md) — accepts all currently queued connections.
   [Source](fr_async/messages.py:177)
 - [ToThread](../classes/to-thread.md) — runs a callable in the thread pool.
-  [Source](fr_async/messages.py:209)
+  [Source](fr_async/messages.py:212)
 - [ToProcess](../classes/to-process.md) — runs a callable in a PyMizu worker
   process. Requires the `process` extra.
 - [AsCompleted](../classes/as-completed.md) — exposes thread, process, and
