@@ -25,6 +25,8 @@ The module's `__all__` contains the following classes:
   [Source](fr_async/messages.py:177)
 - [ToThread](../classes/to-thread.md) — runs a callable in the thread pool.
   [Source](fr_async/messages.py:209)
+- [ToProcess](../classes/to-process.md) — runs a callable in a PyMizu worker
+  process. Requires the `process` extra.
 - [AsCompleted](../classes/as-completed.md) — exposes thread-pool results in
   completion order. [Source](fr_async/messages.py:240)
 - [TaskJoin](../classes/task-join.md) — waits for one task and returns its
