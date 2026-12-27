@@ -395,7 +395,7 @@ class TaskJoin[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, T]]):
 
 class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
     'Wait for multiple tasks/messages and return results, ordered or by completion.'
-    __slots__ = ('_pending_count', 'completed', 'indices', 'items', 'loop', 'mode', 'results')
+    __slots__ = ('_pending_count', 'completed', 'indices', 'items', 'loop', 'message_waiters', 'mode', 'results')
 
     _type = 'register'
 
@@ -408,6 +408,7 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         self.indices = {id(item): index for index, item in enumerate(items)}
         self.completed: deque[tuple[Any, BaseException | None]] = deque()
         self.loop: ExecutionLoop | None = None
+        self.message_waiters: dict[Message, Task] = {}
         self._pending_count = sum(
             0 if isinstance(item, Task) and item.done else
             0 if isinstance(item, Message) and item.is_resolved() else
@@ -428,11 +429,13 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
             elif item.is_resolved():
                 self._item_completed(index, item._collect_result, None, task, pending=False)
             else:
+                proxy = Task(lambda: None)
+                self.message_waiters[item] = proxy
                 item.add_done_callback(
                     lambda message, index=index, waiter=task:
                         self._message_completed(index, message, waiter)
                 )
-                self.loop.handle_message(task, item)
+                self.loop.handle_message(proxy, item)
 
         if not self._pending_count:
             self._finish_registration(task)
@@ -466,6 +469,8 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         if self._registered and self.loop is not None:
             self.loop.pending -= 1
         self._item_completed(index, message._collect_result, None, waiter)
+        if self.loop is not None and waiter.is_ready:
+            self.loop.schedule(waiter)
 
     def _finish_registration(self, task: Task) -> None:
         if self.mode == 'completed':
