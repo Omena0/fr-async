@@ -61,6 +61,10 @@ class _DequeScheduler(BaseScheduler):
 
 _NOTREADY = object()
 
+def _socket_event_mask(message: Message) -> int:
+    return selectors.EVENT_WRITE if isinstance(message, WaitWritable) else selectors.EVENT_READ
+
+
 def _background_message[T](message: BackgroundMessage) -> Generator[BackgroundMessage, Any, Any]:
     message.background = False
     try:
@@ -268,7 +272,10 @@ class ExecutionLoop:
         data = dict(cast('dict[Any, Any]', data))
         del data[message]
         if data:
-            self.selector.modify(key.fileobj, key.events, data)
+            events = 0
+            for pending_message in data:
+                events |= _socket_event_mask(pending_message)
+            self.selector.modify(key.fileobj, events, data)
         else:
             self.selector.unregister(key.fileobj)
 
@@ -293,6 +300,9 @@ class ExecutionLoop:
 
         # Socket
         for message, task in list(key.data.items()):
+            if not event & _socket_event_mask(message):
+                continue
+
             message.resolve(event)
 
             if message.is_resolved():
@@ -305,7 +315,12 @@ class ExecutionLoop:
                 if task.is_ready:
                     self.schedule(task)
 
-        if not key.data:
+        if key.data:
+            events = 0
+            for pending_message in key.data:
+                events |= _socket_event_mask(pending_message)
+            self.selector.modify(key.fileobj, events, key.data)
+        else:
             self.selector.unregister(key.fileobj)
 
     def poll(self):
