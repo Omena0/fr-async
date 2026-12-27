@@ -240,6 +240,24 @@ class ToThread[T, **P](BackgroundMessage, YieldTypeIs[T]):
             lambda future, _loop=_loop: _loop.thread_completed(self, task, future)
         )
 
+class ToProcess[T, **P](ToThread[T, P]):
+    'Run a callable in the PyMizu process pool and return its result.'
+    __slots__ = ()
+
+    _reg_type = 'process'
+
+    def register(self, task: Task):
+        'Submit the callable to the event loop process pool.'
+        _loop: ExecutionLoop = getEventLoop()
+
+        self.future = _loop.process_executor.submit(
+            self.func, *self.args, **self.kwargs
+        )
+        self.future.add_done_callback(
+            lambda future, _loop=_loop: _loop.thread_completed(self, task, future)
+        )
+
+
 class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator[T]]]):
     'Run thread operations and/or task groups, yielding results as they complete.'
     __slots__ = ('completed', 'loop', 'operations', 'targets')
@@ -250,7 +268,7 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
     def __init__(self, *items: ToThread[T, Any] | Task[T], background: bool = False, timeout: float | None = None):
         'Store thread operations and task targets, initialize completion tracking.'
         super().__init__(background=background, timeout=timeout)
-        self.operations: tuple[ToThread[T, Any], ...] = tuple(
+        self.operations: tuple[ToThread[T, Any] | ToProcess[T, Any], ...] = tuple(
             i for i in items if isinstance(i, ToThread)
         )
         self.targets: tuple[Task[T], ...] = tuple(
@@ -271,7 +289,8 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
             return
 
         for operation in self.operations:
-            future: Future[Any] = _loop.executor.submit(
+            executor = _loop.process_executor if isinstance(operation, ToProcess) else _loop.executor
+            future: Future[Any] = executor.submit(
                 operation.func, *operation.args, **operation.kwargs
             )
             future.add_done_callback(
@@ -507,6 +526,7 @@ __all__ = [
     'Sleep',
     'TaskJoin',
     'ToThread',
+    'ToProcess',
     'WaitReadable',
     'WaitWritable',
 ]
