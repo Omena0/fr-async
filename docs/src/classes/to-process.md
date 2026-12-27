@@ -1,7 +1,8 @@
 # `ToProcess`
 
 Runs a callable in a PyMizu worker process and sends its result back to the
-yielding task. Use it for CPU-bound Python work on GIL-enabled CPython builds;
+yielding task. It requires a standard GIL-enabled CPython build; PyMizu does
+not currently support free-threaded CPython. Use it for CPU-bound Python work;
 unlike [ToThread](to-thread.md), it does not share ordinary Python object
 identity or mutations with the caller.
 
