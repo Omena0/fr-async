@@ -114,6 +114,7 @@ class BackgroundMessage(Message):
 
     def task_completed(self, target: Task, waiter: Task) -> None:
         """Resolve a task joiner with the completed task's result."""
+        self._collect_result = target.result
         self.resolve([])
         if target.exception is not None:
             waiter.throw_value(target.exception)
@@ -381,6 +382,7 @@ class TaskJoin[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, T]]):
     def register(self, task: Task):
         'Return an existing result or register this task as a joiner.'
         if self.target.done:
+            self._collect_result = self.target.result
             if self.target.exception is not None:
                 task.throw_value(self.target.exception)
             else:
