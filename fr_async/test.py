@@ -16,6 +16,7 @@ import subprocess
 from datetime import datetime, UTC
 import sysconfig
 from contextvars import ContextVar
+from contextlib import suppress
 
 from .classes import Task, TaskGroup, Yieldable
 from .exceptions import TaskTimeoutError
@@ -492,7 +493,7 @@ def test_contextvar_isolation() -> Generator[Any, Any, Any]:
     report("ContextVar task isolation", "inheritance, isolation, and resumption")
     
 
-def test_audit_regressions() -> Generator[Any, Any, Any]:
+def test_audit_loop_regressions() -> Generator[Any, Any, Any]:
     loop = getEventLoop()
     current = Task.get_current()
     loop.schedule(Task(lambda: None))
@@ -500,7 +501,7 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
 
     resumed = False
-    def empty_messages() -> Generator[Any, Any, None]:
+    def empty_messages() -> Generator[Any, Any]:
         nonlocal resumed
         yield Messages([])
         resumed = True
@@ -523,7 +524,11 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     else:
         context_timeout = False
     check(context_timeout, 'timeout() context did not expire')
+    report('audit event-loop regressions', 'nested task context, empty messages, sleep and context timeouts')
 
+
+def test_audit_collection_regressions() -> Generator[Any, Any, Any]:
+    loop = getEventLoop()
     collected = yield Collect(ToThread(lambda: 23))
     check(collected == [23], f'Collect(ToThread(...)) returned {collected!r}')
 
@@ -543,46 +548,46 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     completed = yield Collect(done_a, done_b, mode='completed')
     check(list(completed) == ['a', 'b'], 'Collect(mode=completed) lost already-completed tasks')
 
-    def delayed_child() -> Generator[Any, Any, None]:
+    def delayed_child() -> Generator[Any, Any]:
         yield Sleep(0.03)
     async_timeout_child = Task(delayed_child())
     loop.schedule(async_timeout_child)
-    try:
+    with suppress(TaskTimeoutError):
         yield AsCompleted(ToThread(time.sleep, 0.05), async_timeout_child, timeout=0.002)
-    except TaskTimeoutError:
-        pass
     yield Sleep(0.07)
     check(not loop.abandoned_completions, 'AsCompleted timeout left stale abandoned task-completion accounting')
 
     collect_child = Task(delayed_child())
     loop.schedule(collect_child)
-    try:
+    with suppress(TaskTimeoutError):
         yield Collect(collect_child, timeout=0.002)
-    except TaskTimeoutError:
-        pass
     check(not collect_child._joiners, 'Timed-out Collect left a child joiner registered')
 
-    try:
+    with suppress(TaskTimeoutError):
         yield Collect(ToThread(time.sleep, 0.05), timeout=0.002)
-    except TaskTimeoutError:
-        pass
     yield Sleep(0.06)
     check(not loop.abandoned_completions, 'Timed-out Collect left child executor work unaccounted')
+    report('audit collection regressions', 'message fan-in, completion order, timeout cleanup')
 
+
+def test_audit_api_scheduler_regressions() -> Generator[Any, Any, Any]:
     @Yieldable
-    def data_generator() -> Generator[Any, Any, None]:
+    def data_generator() -> Generator[Any, Any]:
         yield None
     data_task = data_generator(data={'audit': 1})
     check(data_task.data.audit == 1, 'Yieldable dropped data for a generator function')
 
+    def delayed_child() -> Generator[Any, Any]:
+        yield Sleep(0.03)
+    loop = getEventLoop()
     sleeping_child = Task(delayed_child())
     loop.schedule(sleeping_child)
     yield Sleep(0.001)
-    scheduler_entities = getattr(loop.scheduler, '_entities', {})
+    scheduler_entities: dict[Any, Any] = getattr(loop.scheduler, '_entities', {})
     sleeping_entity = scheduler_entities.get(sleeping_child)
     check(sleeping_entity is not None and sleeping_entity.inactive_since is not None, 'EEVDF did not mark a blocked task inactive')
     yield sleeping_child.join()
-    report('audit regression coverage', 'timeouts, collection, task context, empty messages, Yieldable data')
+    report('audit API and scheduler regressions', 'Yieldable data and EEVDF sleeper state')
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
     for name, delay in (("zero", 0), ("negative", -0.02), ("1ms", 0.001)):
@@ -1379,7 +1384,9 @@ def main() -> Generator[Any, Any, Any]:
         # Original tests
         test_sleep_edges,
         test_contextvar_isolation,
-        test_audit_regressions,
+        test_audit_loop_regressions,
+        test_audit_collection_regressions,
+        test_audit_api_scheduler_regressions,
         test_sleep_accuracy,
         test_periodic_timing,
         test_multiple_blockers,
