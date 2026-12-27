@@ -527,6 +527,15 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     collected = yield Collect(ToThread(lambda: 23))
     check(collected == [23], f'Collect(ToThread(...)) returned {collected!r}')
 
+    completed_stream = yield Collect(
+        ToThread(lambda: (time.sleep(0.03), 'slow')[1]),
+        ToThread(lambda: 'fast'),
+        mode='completed',
+    )
+    first_completed = next(completed_stream)
+    rest_completed = list(completed_stream)
+    check(first_completed == 'fast' and rest_completed == ['slow'], 'Collect(mode=completed) did not stream message results in completion order')
+
     done_a = Task(lambda: 'a')
     done_b = Task(lambda: 'b')
     done_a()
