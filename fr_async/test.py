@@ -617,6 +617,17 @@ def test_process_keyword_arguments() -> Generator[Any, Any, Any]:
     report("process keyword arguments", f"result={result}")
 
 
+def test_process_closure() -> Generator[Any, Any, Any]:
+    multiplier = 9
+
+    def multiply(value: int) -> int:
+        return value * multiplier
+
+    result = yield ToProcess(multiply, 8)
+    check(result == 72, f"Unexpected closure result: {result!r}")
+    report("process closure", f"result={result}")
+
+
 def test_process_as_completed() -> Generator[Any, Any, Any]:
     results = list((yield AsCompleted(
         ToProcess(pow, 2, 8),
@@ -1202,6 +1213,7 @@ def main() -> Generator[Any, Any, Any]:
         test_as_completed,
         test_process_result,
         test_process_keyword_arguments,
+        test_process_closure,
         test_process_as_completed,
         test_thread_exception,
         test_as_completed_exception,
@@ -1243,6 +1255,7 @@ def main() -> Generator[Any, Any, Any]:
         process_tests = {
             test_process_result,
             test_process_keyword_arguments,
+            test_process_closure,
             test_process_as_completed,
         }
         tests = tuple(test for test in tests if test not in process_tests)
