@@ -32,11 +32,10 @@ def register_event(self: MessageWithSocket, task: Task, event: int):
     _loop = getEventLoop()
 
     try:
-        old = _loop.selector.get_key(self.socket).data
+        key = _loop.selector.get_key(self.socket)
     except KeyError:
         _loop.selector.register(self.socket, event, {self: task})
     else:
-        key = _loop.selector.get_key(self.socket)
         data = dict(key.data)
         data[self] = task
         _loop.selector.modify(self.socket, key.events | event, data)
