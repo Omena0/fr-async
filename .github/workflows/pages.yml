@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  contents: write
   pages: write
   id-token: write
 
@@ -23,3 +24,22 @@ jobs:
           fetch-depth: 0
       - name: Build and Deploy fr-docs Site
         uses: Omena0/fr-docs@main
+
+      - name: Commit generated site snapshot
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/site
+          if git diff --cached --quiet; then
+            echo "Generated site is unchanged"
+            exit 0
+          fi
+          git commit -m "docs: update generated site snapshot"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main && exit 0
+          done
+          echo "Failed to push generated site after 3 attempts"
+          exit 1
