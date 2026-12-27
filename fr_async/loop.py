@@ -9,6 +9,7 @@ import selectors
 import itertools
 import os
 import socket
+import sysconfig
 import heapq
 import time
 
@@ -108,6 +109,12 @@ class ExecutionLoop:
     @property
     def process_executor(self) -> Executor:
         'Create the PyMizu process executor on first use.'
+        if sysconfig.get_config_var('Py_GIL_DISABLED'):
+            raise RuntimeError(
+                'ToProcess requires a GIL-enabled CPython build; '
+                'use ToThread on free-threaded Python.'
+            )
+
         if self._process_executor is None:
             try:
                 from pymizu import PoolExecutor
