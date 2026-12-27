@@ -637,7 +637,8 @@ def test_process_workers_validation() -> Generator[Any, Any, Any]:
             ExecutionLoop(process_workers=value)
         except expected:
             continue
-        raise AssertionError(f"process_workers={value!r} should raise {expected.__name__}")
+        message = f"process_workers={value!r} should raise {expected.__name__}"
+        raise AssertionError(message)
     report("process worker validation", "invalid worker counts rejected")
     yield from ()
 
