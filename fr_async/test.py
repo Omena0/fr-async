@@ -551,6 +551,13 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
         pass
     check(not collect_child._joiners, 'Timed-out Collect left a child joiner registered')
 
+    try:
+        yield Collect(ToThread(time.sleep, 0.05), timeout=0.002)
+    except TaskTimeoutError:
+        pass
+    yield Sleep(0.06)
+    check(not loop.abandoned_completions, 'Timed-out Collect left child executor work unaccounted')
+
     @Yieldable
     def data_generator():
         yield None
