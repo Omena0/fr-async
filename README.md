@@ -27,6 +27,7 @@ def main():
 ExecutionLoop().run(Yieldable(main))
 ```
 
-`ToProcess` runs in a separate worker process. Arguments and results cross
-the process boundary; ordinary mutable objects are not shared by identity.
-Use `ExecutionLoop(process_workers=N)` to configure the worker count.
+`ToProcess` runs in a separate worker process and currently requires a
+standard GIL-enabled CPython build. Arguments and results cross the process
+boundary; ordinary mutable objects are not shared by identity. Use
+`ExecutionLoop(process_workers=N)` to configure the worker count.
