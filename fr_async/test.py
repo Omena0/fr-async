@@ -22,6 +22,7 @@ from .messages import (
     Messages,
     Sleep,
     ToThread,
+    ToProcess,
     WaitReadable,
     WaitWritable,
 )
@@ -439,6 +440,10 @@ def thread_transform(value: int, *, multiplier: int, offset: int) -> int:
     return value * multiplier + offset
 
 
+def process_transform(value: int, *, multiplier: int, offset: int) -> int:
+    return value * multiplier + offset
+
+
 def delayed_background_worker(events: list[str]) -> Generator[Any, Any, Any]:
     events.append("started")
     yield Sleep(0.05)
@@ -597,6 +602,27 @@ def test_socket_events() -> Generator[Any, Any, Any]:
     left.close()
     right.close()
     report("socket events", "send + read completed")
+
+
+def test_process_result() -> Generator[Any, Any, Any]:
+    result = yield ToProcess(pow, 2, 10)
+    check(result == 1024, f"Unexpected process result: {result!r}")
+    report("process result", f"result={result}")
+
+
+def test_process_keyword_arguments() -> Generator[Any, Any, Any]:
+    result = yield ToProcess(process_transform, 7, multiplier=6, offset=4)
+    check(result == 46, f"Unexpected process result: {result!r}")
+    report("process keyword arguments", f"result={result}")
+
+
+def test_process_as_completed() -> Generator[Any, Any, Any]:
+    results = list((yield AsCompleted(
+        ToProcess(pow, 2, 8),
+        ToThread(thread_transform, 3, multiplier=4, offset=1),
+    )))
+    check(sorted(results) == [13, 256], f"Unexpected mixed results: {results!r}")
+    report("mixed process/thread AsCompleted", f"results={results}")
 
 
 def test_as_completed() -> Generator[Any, Any, Any]:
@@ -1173,6 +1199,9 @@ def main() -> Generator[Any, Any, Any]:
         test_thread_wakeups,
         test_socket_events,
         test_as_completed,
+        test_process_result,
+        test_process_keyword_arguments,
+        test_process_as_completed,
         test_thread_exception,
         test_as_completed_exception,
         test_background_stop,
