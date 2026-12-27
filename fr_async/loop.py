@@ -153,7 +153,7 @@ class ExecutionLoop:
             # A Sleep has both its own deadline and, optionally, a timeout.
             if message is not None and is_timeout:
                 self.pending -= 1
-                if not message.is_resolved():
+                if not message._resolved:
                     self._cancel_message_wait(message, task)
                 continue
 
