@@ -255,9 +255,10 @@ class ExecutionLoop:
                 self._cancel_collect_messages(cast('Collect[Any]', child_message), waiter)
             remaining = child_message._pending_count
             if remaining:
-                abandoned = self._abandoned_completion_count(child_message, remaining)
+                child_base: Message = cast(Message, child_message)
+                abandoned = self._abandoned_completion_count(child_base, remaining)
                 if abandoned:
-                    key: tuple[Message, Task[Any]] = (child_message, waiter)
+                    key: tuple[Message, Task[Any]] = (child_base, waiter)
                     self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + abandoned
                     self._has_timed_out_work = True
                 self.pending -= remaining
