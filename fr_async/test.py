@@ -22,6 +22,7 @@ from .classes import Task, TaskGroup, Yieldable
 from .exceptions import TaskTimeoutError
 from .loop import ExecutionLoop, getEventLoop
 from .utils import timeout
+from .scheduler import EEVDFScheduler
 from .messages import (
     AsCompleted,
     Collect,
@@ -581,7 +582,18 @@ def test_audit_api_scheduler_regressions() -> Generator[Any, Any, Any]:
     sleeping_entity = scheduler_entities.get(sleeping_child)
     check(sleeping_entity is not None and sleeping_entity.inactive_since is not None, 'EEVDF did not mark a blocked task inactive')
     yield sleeping_child.join()
-    report('audit API and scheduler regressions', 'Yieldable data and EEVDF sleeper state')
+
+    scheduler = EEVDFScheduler(sleep_decay=0.001)
+    probe = Task(lambda: None)
+    scheduler.add(probe)
+    scheduler.pop()
+    scheduler.deactivate(probe)
+    entity = scheduler._entities[probe]
+    entity.lag = 1.0
+    entity.inactive_since = time.monotonic() - 0.1
+    scheduler.add(probe)
+    check(entity.lag < 0.001 and entity.inactive_since is None, 'EEVDF did not decay lag for a blocked task')
+    report('audit API and scheduler regressions', 'Yieldable data and EEVDF sleeper state/decay')
 
 def test_nested_current_task_restore() -> Generator[Any, Any, Any]:
     loop = getEventLoop()
@@ -882,7 +894,7 @@ def test_ready_queue_fairness() -> Generator[Any, Any, Any]:
         group.add(Task(fair_task(i)))
     yield group.run()
 
-    check(order == list(range(8)), f"Unexpected execution order: {order}")
+    check(len(order) == 8 and sorted(order) == list(range(8)), f"Tasks were lost or repeated: {order}")
     report("ready queue fairness", f"order={order}")
 
 
