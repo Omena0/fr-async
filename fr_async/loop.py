@@ -221,7 +221,7 @@ class ExecutionLoop:
 
         remaining = message._pending_count
         if remaining:
-            if message._reg_type in ('execute', 'as_completed'):
+            if message._reg_type in ('execute', 'as_completed', 'process'):
                 key = (message, task)
                 self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + remaining
                 self._has_timed_out_work = True
