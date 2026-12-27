@@ -597,7 +597,7 @@ class ExecutionLoop:
     def thread_completed(self, message: Message, task: Task, future: Future[Any]):
         self.completed.put((message, task, future))
 
-        with suppress(BlockingIOError):
+        with suppress(OSError):
             self.wakeup_w.send(b'\0')
 
     def shutdown(self):
