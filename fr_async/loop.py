@@ -566,6 +566,10 @@ class ExecutionLoop:
                 (deadline, next(self._timer_id), message, task, True),
             )
             self.pending += 1
+            message.add_done_callback(
+                lambda _message, message=message, task=task:
+                    self._remove_timer_wait(message, task)
+            )
 
     def run_task(self, task: Task):
         log(f'\nRunning: {task}')
