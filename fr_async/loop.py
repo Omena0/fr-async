@@ -281,9 +281,11 @@ class ExecutionLoop:
             message._pending_count = 0
         if isinstance(message, Collect):
             self._cancel_collect_messages(message, task)
+        error = TaskTimeoutError(f'message {message!r} exceeded its {message.timeout}s timeout')
+        message._collect_exception = error
         message.resolve([])
 
-        task.throw_value(TaskTimeoutError(f'message {message!r} exceeded its {message.timeout}s timeout'))
+        task.throw_value(error)
         self.schedule(task, immediate=True)
 
     def _remove_timer_wait(self, message: Message, task: Task) -> None:
@@ -662,6 +664,7 @@ class ExecutionLoop:
                 message._collect_result = value
                 task.return_value(value)
             except BaseException as exc:
+                message._collect_exception = exc
                 task.throw_value(exc)
 
             message.resolve([])
