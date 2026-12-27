@@ -234,31 +234,33 @@ class ExecutionLoop:
                 self.pending -= remaining
                 message._pending_count = 0
 
+            if isinstance(message, Collect):
+                self._cancel_collect_messages(message, task)
             message.resolve([])
 
         task.wait_for.clear()
 
     def _cancel_collect_messages(self, message: Collect, task: Task) -> None:
         'Cancel child message waits owned by a timed-out collection.'
-        for child in message.items:
-            if not isinstance(child, Message) or child not in task.wait_for:
-                continue
-            task.wait_for.remove(child)
-            self._remove_timer_wait(child, task)
+        for child, waiter in tuple(message.message_waiters.items()):
+            if child in waiter.wait_for:
+                waiter.wait_for.remove(child)
+            self._remove_timer_wait(child, waiter)
             self._remove_socket_wait(child)
-            self._remove_join_wait(child, task)
+            self._remove_join_wait(child, waiter)
             if isinstance(child, Collect):
-                self._cancel_collect_messages(child, task)
+                self._cancel_collect_messages(child, waiter)
             remaining = child._pending_count
             if remaining:
                 abandoned = self._abandoned_completion_count(child, remaining)
                 if abandoned:
-                    key = (child, task)
+                    key = (child, waiter)
                     self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + abandoned
                     self._has_timed_out_work = True
                 self.pending -= remaining
                 child._pending_count = 0
             child.resolve([])
+        message.message_waiters.clear()
     def _cancel_message_wait(self, message: Message, task: Task) -> None:
         'Cancel a specific message wait due to timeout, throwing TaskTimeoutError into the task.'
         if message in task.wait_for:
