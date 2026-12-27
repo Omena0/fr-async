@@ -3,7 +3,7 @@
 Runs a callable in the event loop's `ThreadPoolExecutor` and sends its result
 back to the yielding task.
 
-**Source:** [fr_async/messages.py:209](fr_async/messages.py:209)
+**Source:** [fr_async/messages.py:212](fr_async/messages.py:212)
 
 ## Constructor
 
