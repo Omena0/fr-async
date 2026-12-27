@@ -247,6 +247,8 @@ class ExecutionLoop:
             self._remove_timer_wait(child, task)
             self._remove_socket_wait(child)
             self._remove_join_wait(child, task)
+            if isinstance(child, Collect):
+                self._cancel_collect_messages(child, task)
             remaining = child._pending_count
             if remaining:
                 abandoned = self._abandoned_completion_count(child, remaining)
