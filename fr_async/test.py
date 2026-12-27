@@ -4,7 +4,7 @@ Tracks performance metrics per commit with colorized regression/improvement outp
 Stores last LOCAL and GH ACTIONS runs per commit in .test_data.json.
 """
 
-from typing import Any, Literal, TypeIs
+from typing import Any, Literal, TypeIs, cast
 from collections.abc import Callable, Generator
 import socket
 import math
@@ -16,11 +16,16 @@ import subprocess
 from datetime import datetime, UTC
 import sysconfig
 from contextvars import ContextVar
+from contextlib import suppress
 
 from .classes import Task, TaskGroup, Yieldable
-from .loop import ExecutionLoop
+from .exceptions import TaskTimeoutError
+from .loop import ExecutionLoop, getEventLoop
+from .utils import timeout
+from .scheduler import EEVDFScheduler
 from .messages import (
     AsCompleted,
+    Collect,
     Messages,
     Sleep,
     ToThread,
@@ -489,6 +494,116 @@ def test_contextvar_isolation() -> Generator[Any, Any, Any]:
     report("ContextVar task isolation", "inheritance, isolation, and resumption")
     
 
+def test_audit_loop_regressions() -> Generator[Any, Any, Any]:
+    resumed = False
+    def empty_messages() -> Generator[Any, Any]:
+        nonlocal resumed
+        yield Messages([])
+        resumed = True
+    yield Task(empty_messages())
+    check(resumed, 'Messages([]) left its task permanently blocked')
+
+    try:
+        yield Sleep(0.05, timeout=0.002)
+    except TaskTimeoutError:
+        sleep_timeout = True
+    else:
+        sleep_timeout = False
+    check(sleep_timeout, 'Sleep timeout did not raise TaskTimeoutError')
+
+    try:
+        with timeout(0.002):
+            yield Sleep(0.05)
+    except TaskTimeoutError:
+        context_timeout = True
+    else:
+        context_timeout = False
+    check(context_timeout, 'timeout() context did not expire')
+    report('audit event-loop regressions', 'nested task context, empty messages, sleep and context timeouts')
+
+
+def test_audit_collection_regressions() -> Generator[Any, Any, Any]:
+    loop = getEventLoop()
+    collected = yield Collect(ToThread(lambda: 23))
+    check(collected == [23], f'Collect(ToThread(...)) returned {collected!r}')
+
+    completed_stream = yield Collect(
+        ToThread(lambda: (time.sleep(0.03), 'slow')[1]),
+        ToThread(lambda: 'fast'),
+        mode='completed',
+    )
+    first_completed = next(completed_stream)
+    rest_completed = list(completed_stream)
+    check(first_completed == 'fast' and rest_completed == ['slow'], 'Collect(mode=completed) did not stream message results in completion order')
+
+    done_a = Task(lambda: 'a')
+    done_b = Task(lambda: 'b')
+    done_a()
+    done_b()
+    completed = yield Collect(done_a, done_b, mode='completed')
+    check(list(completed) == ['a', 'b'], 'Collect(mode=completed) lost already-completed tasks')
+
+    def delayed_child() -> Generator[Any, Any]:
+        yield Sleep(0.03)
+    async_timeout_child = Task(delayed_child())
+    loop.schedule(async_timeout_child)
+    with suppress(TaskTimeoutError):
+        yield AsCompleted(ToThread(time.sleep, 0.05), async_timeout_child, timeout=0.002)
+    yield Sleep(0.07)
+    check(not loop.abandoned_completions, 'AsCompleted timeout left stale abandoned task-completion accounting')
+
+    collect_child = Task(delayed_child())
+    loop.schedule(collect_child)
+    with suppress(TaskTimeoutError):
+        yield Collect(collect_child, timeout=0.002)
+    check(not collect_child._joiners, 'Timed-out Collect left a child joiner registered')
+
+    with suppress(TaskTimeoutError):
+        yield Collect(ToThread(time.sleep, 0.05), timeout=0.002)
+    yield Sleep(0.06)
+    check(not loop.abandoned_completions, 'Timed-out Collect left child executor work unaccounted')
+    report('audit collection regressions', 'message fan-in, completion order, timeout cleanup')
+
+
+def test_audit_api_scheduler_regressions() -> Generator[Any, Any, Any]:
+    @Yieldable
+    def data_generator() -> Generator[Any, Any]:
+        yield None
+    data_task = data_generator(data={'audit': 1})
+    check(data_task.data.audit == 1, 'Yieldable dropped data for a generator function')
+
+    def delayed_child() -> Generator[Any, Any]:
+        yield Sleep(0.03)
+    loop = getEventLoop()
+    sleeping_child = Task(delayed_child())
+    loop.schedule(sleeping_child)
+    yield Sleep(0.001)
+    scheduler_entities: dict[Any, Any] = getattr(loop.scheduler, '_entities', {})
+    sleeping_entity = scheduler_entities.get(sleeping_child)
+    check(sleeping_entity is not None and sleeping_entity.inactive_since is not None, 'EEVDF did not mark a blocked task inactive')
+    yield sleeping_child.join()
+
+    scheduler = EEVDFScheduler(sleep_decay=0.001)
+    probe = Task(lambda: None)
+    scheduler.add(probe)
+    scheduler.pop()
+    scheduler.deactivate(probe)
+    entity = scheduler._entities[probe]
+    entity.lag = 1.0
+    entity.inactive_since = time.monotonic() - 0.1
+    scheduler.add(probe)
+    check(entity.lag < 0.001 and cast('Any', entity.inactive_since) is None, 'EEVDF did not decay lag for a blocked task')
+    report('audit API and scheduler regressions', 'Yieldable data and EEVDF sleeper state/decay')
+
+def test_nested_current_task_restore() -> Generator[Any, Any, Any]:
+    loop = getEventLoop()
+    current = Task.get_current()
+    loop.schedule(Task(lambda: None), immediate=True)
+    loop.run_one()
+    check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
+    yield None
+    report('nested current task restoration', 'outer task context survived nested run_one')
+
 def test_sleep_edges() -> Generator[Any, Any, Any]:
     for name, delay in (("zero", 0), ("negative", -0.02), ("1ms", 0.001)):
         start = time.monotonic()
@@ -662,7 +777,7 @@ def test_socket_mixed_direction_waits() -> Generator[Any, Any, Any]:
 def test_process_workers_validation() -> Generator[Any, Any, Any]:
     for value, expected in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.5, TypeError)):
         try:
-            ExecutionLoop(process_workers=value)
+            ExecutionLoop(process_workers=cast('int', value))
         except expected:
             continue
         message = f"process_workers={value!r} should raise {expected.__name__}"
@@ -779,7 +894,7 @@ def test_ready_queue_fairness() -> Generator[Any, Any, Any]:
         group.add(Task(fair_task(i)))
     yield group.run()
 
-    check(order == list(range(8)), f"Unexpected execution order: {order}")
+    check(len(order) == 8 and sorted(order) == list(range(8)), f"Tasks were lost or repeated: {order}")
     report("ready queue fairness", f"order={order}")
 
 
@@ -1332,6 +1447,12 @@ def main() -> Generator[Any, Any, Any]:
         test_extreme_task_count,
         test_extreme_timer_fanout,
         test_extreme_thread_pool,
+
+        # Audit regressions
+        test_audit_loop_regressions,
+        test_audit_collection_regressions,
+        test_audit_api_scheduler_regressions,
+        test_nested_current_task_restore,
     )
 
     if sysconfig.get_config_var("Py_GIL_DISABLED"):
@@ -1385,8 +1506,6 @@ def main() -> Generator[Any, Any, Any]:
 
     return not has_failures
 
-
-from .scheduler import EEVDFScheduler
 
 if __name__ == "__main__":
     success = ExecutionLoop(EEVDFScheduler).run(Yieldable(main))

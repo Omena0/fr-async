@@ -9,12 +9,20 @@ A timer message that becomes resolved after a duration measured with
 
 ```python
 class Sleep[T: float](BackgroundMessage, YieldTypeIs[ReturnsAfter[T, None]]):
-    def __init__(self, duration: LiteralType[T], *, background: bool = False):
+    def __init__(
+        self,
+        duration: LiteralType[T],
+        *,
+        background: bool = False,
+        timeout: float | None = None,
+    ):
         ...
 ```
 
 The deadline is calculated when the `Sleep` object is constructed, not when it
 is yielded. The `background` option enables detached/background behavior.
+`timeout` optionally limits how long the task may wait for the sleep message;
+if it expires first, `TaskTimeoutError` is raised into the task.
 
 ## Public methods
 

@@ -16,6 +16,9 @@ class BaseScheduler:
     def pop(self) -> Task: ...
     def remove(self, task: Task) -> None: ...
     def account(self, task: Task, runtime: float) -> None: ...
+    def deactivate(self, task: Task) -> None:
+        'Mark a task as blocked; FIFO schedulers do not need inactive accounting.'
+
 
 
 NICE_0_LOAD = 1024.0
@@ -270,6 +273,16 @@ class EEVDFScheduler(BaseScheduler):
         del self._queued[task]
         self._queued_weight -= entry.weight
         self._queued_weighted_runtime -= entry.vruntime * entry.weight
+
+    def deactivate(self, task: Task) -> None:
+        'Record the start of a blocked interval for sleeper lag decay.'
+        entry = self._entities.get(task)
+        if entry is None or entry.inactive_since is not None:
+            return
+
+        vruntime, _ = self._average()
+        entry.lag = vruntime - entry.vruntime
+        entry.inactive_since = time.monotonic()
 
     def account(self, task: Task, runtime: float):
         """Account for the time a task spent executing."""

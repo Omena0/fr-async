@@ -24,9 +24,9 @@ class Task[T = Any]:
         ...
 ```
 
-- `func` is either a generator object or a callable. Pass a generator object
-  when constructing a generator task directly; use [Yieldable](yieldable.md)
-  when starting from a generator function.
+- `func` is either a generator object or a callable. A generator function is
+  called during construction and its returned generator is stored by the task.
+  Ordinary callables are invoked when the task first runs.
 - `args` and `kwargs` are passed to `func` when it is an ordinary callable.
 - `background` marks the task as detached when it is scheduled by the loop.
 - `immediate` requests priority placement when the task is scheduled.
@@ -103,8 +103,8 @@ Creates a [TaskJoin](task-join.md) message. Use `yield task.join()` inside a
 generator task to wait for completion and receive the result. The target's
 exception is propagated to the waiting task.
 
-## Important distinction
+## Generator functions
 
-`Task(generator_function)` does not automatically call and iterate the
-returned generator. Use `Yieldable(generator_function)` for that case, or pass
-an already-created generator object to `Task`.
+`Task(generator_function, *args, **kwargs)` calls the generator function during
+construction. `Yieldable` provides the same behavior together with task
+scheduling options.

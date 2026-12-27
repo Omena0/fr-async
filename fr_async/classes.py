@@ -198,7 +198,7 @@ class Yieldable:
     def __call__(self, /, *args: Any, background: bool=False, immediate=False, data: dict[Any, Any] | None = None, timeout: float | None = None, **kwargs: Any) -> Task:
         'Create a task with scheduling options and an optional first-run timeout.'
         if inspect.isgeneratorfunction(self.func):
-            return Task(self.func(*args, **kwargs), background=background, immediate=immediate, timeout=timeout)
+            return Task(self.func(*args, **kwargs), background=background, immediate=immediate, data=data, timeout=timeout)
 
         return Task(self.func, background=background, immediate=immediate, data=data, timeout=timeout, *args, **kwargs)
 

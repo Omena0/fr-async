@@ -24,6 +24,11 @@ jobs:
       - name: Install dependencies
         run: pip install -e .
 
+      - name: Install and run Pyright
+        run: |
+          pip install pyright
+          pyright
+
       - name: Run test suite
         id: test
         run: |
