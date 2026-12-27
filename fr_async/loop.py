@@ -384,16 +384,15 @@ class ExecutionLoop:
                 0.0,
                 time.monotonic() - start - frame["paused"],
             )
-
             self.running_tasks.remove(task)
             self._run_frames.pop()
-
             self.scheduler.account(task, runtime)
 
         result = self._check_task_timeout(task, result)
+        self._finish_task(task, result)
 
+    def _finish_task(self, task: Task, result: Any) -> None:
         parent = task.parent
-
         self._resolve_joiners(task)
 
         if parent is task and task.done:
@@ -407,46 +406,45 @@ class ExecutionLoop:
                 self.schedule(parent, parent.parent, immediate=True)
             return
 
-        if result is _NOTREADY:
-            return
+        if result is not _NOTREADY:
+            self._dispatch_result(task, result, parent)
 
+    def _dispatch_result(
+        self,
+        task: Task,
+        result: Any,
+        parent: Task | None,
+    ) -> None:
         if isinstance(result, BackgroundMessage) and result.background:
             result = Task(_background_message(result), background=True, immediate=True)
 
         if isinstance(result, Task) and not task.done:
             log(f'{result.immediate=}')
             log(f'{result.background=}')
-            if result.background:
-                self.schedule(cast('Task[Any]', result), immediate=result.immediate)
-                task.return_value(result)
+            child = cast('Task[Any]', result)
+
+            if child.background:
+                self.schedule(child, immediate=child.immediate)
+                task.return_value(child)
                 self.schedule(task, task.parent, immediate=True)
-                return
-            # Non-background child: wait for its result via TaskJoin
-            self.handle_message(task, TaskJoin(cast('Task[Any]', result)))
-            self.schedule(cast('Task[Any]', result), task, immediate=result.immediate)
+            else:
+                self.handle_message(task, TaskJoin(child))
+                self.schedule(child, task, immediate=child.immediate)
             return
 
         if isinstance(result, Message):
             self.handle_message(task, result)
-            return
-
-        if isinstance(result, Messages):
+        elif isinstance(result, Messages):
             for message in result.messages:
                 self.handle_message(task, message)
-            return
-
-        # Generator yielded None — not done yet, reschedule
-        if result is None and not task.done:
+        elif result is None and not task.done:
             self.schedule(task)
-            return
-
-        if parent is not None:
+        elif parent is not None:
             parent.return_value(result)
             log('Rescheduling immediately')
             self.schedule(parent, parent.parent, immediate=True)
         elif not task.done:
             self.schedule(task)
-
     def _check_task_timeout(self, task: Task, result: Any) -> Any:
         deadline = task._timeout_deadline
         timed_out_now = deadline is not None and time.monotonic() >= deadline
