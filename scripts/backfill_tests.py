@@ -46,10 +46,11 @@ def run(
     )
 
     if check and result.returncode:
-        raise RuntimeError(
+        message = (
             f"Command failed ({result.returncode}): {' '.join(cmd)}\n"
             f"{result.stderr}"
         )
+        raise RuntimeError(message)
 
     return result
 
@@ -240,4 +241,4 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print("\nInterrupted. Temporary worktree cleaned up.")
-        raise SystemExit(130)
+        raise SystemExit(130) from None
