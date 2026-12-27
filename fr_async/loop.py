@@ -81,7 +81,7 @@ class ExecutionLoop:
         process_workers: int | None = None,
     ):
         if process_workers is not None:
-            if type(process_workers) is not int:
+            if isinstance(process_workers, bool) or not isinstance(process_workers, int):  # pyright: ignore[reportUnnecessaryIsInstance]
                 raise TypeError('process_workers must be an integer or None.')
             if process_workers < 1:
                 raise ValueError('process_workers must be at least 1.')
