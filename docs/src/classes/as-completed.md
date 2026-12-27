@@ -14,21 +14,21 @@ class AsCompleted[T](
 ):
     def __init__(
         self,
-        *operations: ToThread[T, Any],
+        *operations: ToThread[T, Any] | ToProcess[T, Any],
         background: bool = False,
     ):
         ...
 ```
 
 Pass one `ToThread` or `ToProcess` message per operation. All operations are
-submitted when the message is registered; each uses its own backend. With no operations, it resolves immediately and
-returns an empty iterator.
+submitted when the message is registered; each uses its own backend. With no
+operations, it resolves immediately and returns an empty iterator.
 
 ## Public methods
 
 ### `register`
 
-Submits every operation to the event loop's respective executor. Each completion is
+Submits every operation to its corresponding executor. Each completion is
 queued as it arrives.
 
 ### `receive`
