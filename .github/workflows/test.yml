@@ -50,6 +50,8 @@ jobs:
           {"schemaVersion":1,"label":"Test","message":"${score}%","color":"${color}"}
           EOF
 
+          exit "$test_status"
+
       - name: Commit test data and badge
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
