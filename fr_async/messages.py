@@ -303,6 +303,7 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
         'Submit operations to their respective executors and register task targets as joiners.'
         _loop: ExecutionLoop = getEventLoop()
         self.loop = _loop
+        self._pending_count = len(self.operations) + sum(not target.done for target in self.targets)
 
         if not self.operations and not self.targets:
             task.return_value(iter(self))
@@ -422,6 +423,10 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
     def register(self, task: Task[T]):
         'Register task targets and route child messages through the event loop.'
         self.loop = getEventLoop()
+        self._pending_count = sum(
+            not item.done if isinstance(item, Task) else not item.is_resolved()
+            for item in self.items
+        )
 
         for index, item in enumerate(self.items):
             if isinstance(item, Task):
