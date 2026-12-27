@@ -53,13 +53,13 @@ The pool size defaults to the process-available CPU count. Pass
 ## Example
 
 ```python
-from fr_async import ExecutionLoop, ToProcess
+from fr_async import ExecutionLoop, Yieldable, ToProcess
 
 def main():
     result = yield ToProcess(pow, 2, 20)
     print(result)  # 1048576
 
-ExecutionLoop().run(main)
+ExecutionLoop().run(Yieldable(main))
 ```
 
 Use [AsCompleted](as-completed.md) to mix `ToProcess` and `ToThread`
