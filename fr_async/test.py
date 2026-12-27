@@ -1507,8 +1507,6 @@ def main() -> Generator[Any, Any, Any]:
     return not has_failures
 
 
-from .scheduler import EEVDFScheduler
-
 if __name__ == "__main__":
     success = ExecutionLoop(EEVDFScheduler).run(Yieldable(main))
     import sys
