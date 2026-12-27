@@ -419,11 +419,11 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         for index, item in enumerate(self.items):
             if isinstance(item, Task):
                 if item.done:
-                    self._item_completed(index, item.result, item.exception, task)
+                    self._item_completed(index, item.result, item.exception, task, pending=False)
                 else:
                     item._joiners.append((self, task))
             elif item.is_resolved():
-                self._item_completed(index, item._collect_result, None, task)
+                self._item_completed(index, item._collect_result, None, task, pending=False)
             else:
                 item.add_done_callback(
                     lambda message, index=index, waiter=task:
@@ -440,9 +440,12 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         result: Any,
         exception: BaseException | None,
         waiter: Task,
+        *,
+        pending: bool = True,
     ) -> None:
         self.results[index] = exception if exception is not None else result
-        self._pending_count -= 1
+        if pending:
+            self._pending_count -= 1
         if self.mode == 'completed':
             self.completed.append((result, exception))
             if not self.is_resolved():
