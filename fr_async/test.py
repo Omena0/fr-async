@@ -605,7 +605,7 @@ def test_socket_events() -> Generator[Any, Any, Any]:
     report("socket events", "send + read completed")
 
 
-def test_process_workers_validation() -> Generator[Any, Any, Any]:
+def test_process_workers_validation() -> None:
     for value, expected in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.5, TypeError)):
         try:
             ExecutionLoop(process_workers=value)
