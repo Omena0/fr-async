@@ -605,6 +605,32 @@ def test_socket_events() -> Generator[Any, Any, Any]:
     report("socket events", "send + read completed")
 
 
+def test_socket_mixed_direction_waits() -> Generator[Any, Any, Any]:
+    left, right = socket.socketpair()
+    events: list[str] = []
+
+    def wait_readable() -> Generator[Any, Any, Any]:
+        yield WaitReadable(left)
+        events.append("read")
+
+    def wait_writable() -> Generator[Any, Any, Any]:
+        yield WaitWritable(left)
+        events.append("write")
+
+    yield Task(wait_readable(), background=True)
+    yield Task(wait_writable(), background=True)
+    yield Sleep(0.005)
+
+    check(events == ["write"], f"Unexpected readiness before sending: {events!r}")
+    right.sendall(b"x")
+    yield from wait_until(lambda: "read" in events, timeout=1.0, message="read wait did not resolve")
+    check(events == ["write", "read"], f"Unexpected readiness order: {events!r}")
+
+    left.close()
+    right.close()
+    report("mixed socket read/write waits", "read and write readiness stayed independent")
+
+
 def test_process_workers_validation() -> Generator[Any, Any, Any]:
     for value, expected in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.5, TypeError)):
         try:
@@ -1221,6 +1247,7 @@ def main() -> Generator[Any, Any, Any]:
         test_concurrent_timers,
         test_thread_wakeups,
         test_socket_events,
+        test_socket_mixed_direction_waits,
         test_as_completed,
         test_process_workers_validation,
         test_process_result,
