@@ -19,7 +19,7 @@ from contextvars import ContextVar
 
 from .classes import Task, TaskGroup, Yieldable
 from .exceptions import TaskTimeoutError
-from .loop import ExecutionLoop
+from .loop import ExecutionLoop, getEventLoop
 from .utils import timeout
 from .messages import (
     AsCompleted,
@@ -493,14 +493,14 @@ def test_contextvar_isolation() -> Generator[Any, Any, Any]:
     
 
 def test_audit_regressions() -> Generator[Any, Any, Any]:
-    loop = __import__('fr_async.loop', fromlist=['getEventLoop']).getEventLoop()
+    loop = getEventLoop()
     current = Task.get_current()
     loop.schedule(Task(lambda: None))
     loop.run_one()
     check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
 
     resumed = False
-    def empty_messages():
+    def empty_messages() -> Generator[Any, Any, None]:
         nonlocal resumed
         yield Messages([])
         resumed = True
@@ -543,7 +543,9 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     completed = yield Collect(done_a, done_b, mode='completed')
     check(list(completed) == ['a', 'b'], 'Collect(mode=completed) lost already-completed tasks')
 
-    async_timeout_child = Task((lambda: (yield Sleep(0.03)))())
+    def delayed_child() -> Generator[Any, Any, None]:
+        yield Sleep(0.03)
+    async_timeout_child = Task(delayed_child())
     loop.schedule(async_timeout_child)
     try:
         yield AsCompleted(ToThread(time.sleep, 0.05), async_timeout_child, timeout=0.002)
@@ -552,7 +554,7 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     yield Sleep(0.07)
     check(not loop.abandoned_completions, 'AsCompleted timeout left stale abandoned task-completion accounting')
 
-    collect_child = Task((lambda: (yield Sleep(0.03)))())
+    collect_child = Task(delayed_child())
     loop.schedule(collect_child)
     try:
         yield Collect(collect_child, timeout=0.002)
@@ -568,10 +570,18 @@ def test_audit_regressions() -> Generator[Any, Any, Any]:
     check(not loop.abandoned_completions, 'Timed-out Collect left child executor work unaccounted')
 
     @Yieldable
-    def data_generator():
+    def data_generator() -> Generator[Any, Any, None]:
         yield None
     data_task = data_generator(data={'audit': 1})
     check(data_task.data.audit == 1, 'Yieldable dropped data for a generator function')
+
+    sleeping_child = Task(delayed_child())
+    loop.schedule(sleeping_child)
+    yield Sleep(0.001)
+    scheduler_entities = getattr(loop.scheduler, '_entities', {})
+    sleeping_entity = scheduler_entities.get(sleeping_child)
+    check(sleeping_entity is not None and sleeping_entity.inactive_since is not None, 'EEVDF did not mark a blocked task inactive')
+    yield sleeping_child.join()
     report('audit regression coverage', 'timeouts, collection, task context, empty messages, Yieldable data')
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
