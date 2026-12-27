@@ -762,7 +762,7 @@ def test_socket_mixed_direction_waits() -> Generator[Any, Any, Any]:
 def test_process_workers_validation() -> Generator[Any, Any, Any]:
     for value, expected in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.5, TypeError)):
         try:
-            ExecutionLoop(process_workers=cast(int, value))
+            ExecutionLoop(process_workers=cast('int', value))
         except expected:
             continue
         message = f"process_workers={value!r} should raise {expected.__name__}"
