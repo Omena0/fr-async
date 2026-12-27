@@ -43,7 +43,7 @@ def register_event(self: MessageWithSocket, task: Task, event: int):
 # Event loop messaging base classes
 class Message:
     """Base class for values yielded to the event loop to request an operation."""
-    __slots__ = ('_callbacks', '_collect_result', '_pending_count', '_resolved', 'timeout')
+    __slots__ = ('_callbacks', '_collect_result', '_pending_count', '_registered', '_resolved', 'timeout')
 
     _type = 'None'
     _reg_type = 'None'
@@ -54,6 +54,7 @@ class Message:
         self._pending_count = 1
         self._callbacks: list[Callable[[Message], Any]] = []
         self._collect_result: Any = None
+        self._registered = False
         self.timeout: float | None = timeout
 
     def __repr__(self) -> str:
@@ -460,6 +461,10 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
             waiter.return_value(self.results)
 
     def _message_completed(self, index: int, message: Message, waiter: Task) -> None:
+        if self._pending_count <= 0:
+            return
+        if self._registered and self.loop is not None:
+            self.loop.pending -= 1
         self._item_completed(index, message._collect_result, None, waiter)
 
     def _finish_registration(self, task: Task) -> None:
