@@ -38,6 +38,12 @@ def timeout(seconds: float):
 
     old_timeout = task.timeout
     old_deadline = task._timeout_deadline
+    old_started = task._timeout_started
+    old_expired = task._timeout_expired
+
+    if old_deadline is not None:
+        loop._clear_task_timeout(task)
+
     task.timeout = seconds
     task._timeout_started = False
     task._timeout_deadline = None
@@ -45,10 +51,20 @@ def timeout(seconds: float):
     try:
         yield
     finally:
+        if task._timeout_deadline is not None:
+            loop._clear_task_timeout(task)
+
         task.timeout = old_timeout
+        task._timeout_started = old_started
+        task._timeout_expired = old_expired
         task._timeout_deadline = old_deadline
-        task._timeout_started = old_timeout is not None
-        task._timeout_expired = False
+        if old_deadline is not None and not task.done:
+            import heapq
+            heapq.heappush(
+                loop.timers,
+                (old_deadline, next(loop._timer_id), None, task, True),
+            )
+            loop.pending += 1
 
 
 def server(
