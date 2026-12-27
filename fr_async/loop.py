@@ -362,6 +362,7 @@ class ExecutionLoop:
         frame = {"paused": 0.0}
         self._run_frames.append(frame)
         self.running_tasks.add(task)
+        previous_task = self._current_task
         self._current_task = task
 
         start = time.monotonic()
@@ -379,7 +380,7 @@ class ExecutionLoop:
             task.result = None
             result = _NOTREADY
         finally:
-            self._current_task = None
+            self._current_task = previous_task
             runtime = max(
                 0.0,
                 time.monotonic() - start - frame["paused"],
@@ -434,9 +435,21 @@ class ExecutionLoop:
 
         if isinstance(result, Message):
             self.handle_message(task, result)
+            if not result.is_resolved():
+                self.scheduler.deactivate(task)
+            elif task.is_ready:
+                self.schedule(task)
         elif isinstance(result, Messages):
-            for message in result.messages:
+            messages = tuple(result.messages)
+            if not messages:
+                self.schedule(task)
+                return
+            for message in messages:
                 self.handle_message(task, message)
+            if any(not message.is_resolved() for message in messages):
+                self.scheduler.deactivate(task)
+            elif task.is_ready:
+                self.schedule(task)
         elif result is None and not task.done:
             self.schedule(task)
         elif parent is not None:
