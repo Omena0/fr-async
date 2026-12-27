@@ -579,6 +579,7 @@ class ExecutionLoop:
 
         task.wait_for.append(message)
         self.pending += message._pending_count
+        message._registered = True
 
         if message.timeout is not None:
             deadline = time.monotonic() + message.timeout
