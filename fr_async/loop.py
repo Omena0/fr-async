@@ -140,8 +140,8 @@ class ExecutionLoop:
             if workers < 1:
                 raise ValueError('process_workers must be at least 1.')
 
-            pool_executor: Any = PoolExecutor
-            self._process_executor = cast(Executor, pool_executor.create(n_workers=workers))
+            pool_executor: Any = cast('Any', PoolExecutor)
+            self._process_executor = cast('Executor', pool_executor.create(n_workers=workers))
 
         return self._process_executor
 
@@ -245,23 +245,24 @@ class ExecutionLoop:
     def _cancel_collect_messages(self, message: Collect[Any], task: Task[Any]) -> None:
         'Cancel child message waits owned by a timed-out collection.'
         for child, waiter in tuple(message.message_waiters.items()):
-            if child in waiter.wait_for:
-                waiter.wait_for.remove(child)
-            self._remove_timer_wait(child, waiter)
-            self._remove_socket_wait(child)
-            self._remove_join_wait(child, waiter)
-            if isinstance(child, Collect):
-                self._cancel_collect_messages(cast('Collect[Any]', child), waiter)
-            remaining = child._pending_count
+            child_message: Message = child
+            if child_message in waiter.wait_for:
+                waiter.wait_for.remove(child_message)
+            self._remove_timer_wait(child_message, waiter)
+            self._remove_socket_wait(child_message)
+            self._remove_join_wait(child_message, waiter)
+            if isinstance(child_message, Collect):
+                self._cancel_collect_messages(cast('Collect[Any]', child_message), waiter)
+            remaining = child_message._pending_count
             if remaining:
-                abandoned = self._abandoned_completion_count(child, remaining)
+                abandoned = self._abandoned_completion_count(child_message, remaining)
                 if abandoned:
-                    key = (child, waiter)
+                    key: tuple[Message, Task[Any]] = (child_message, waiter)
                     self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + abandoned
                     self._has_timed_out_work = True
                 self.pending -= remaining
-                child._pending_count = 0
-            child.resolve([])
+                child_message._pending_count = 0
+            child_message.resolve([])
         message.message_waiters.clear()
     def _cancel_message_wait(self, message: Message, task: Task) -> None:
         'Cancel a specific message wait due to timeout, throwing TaskTimeoutError into the task.'
