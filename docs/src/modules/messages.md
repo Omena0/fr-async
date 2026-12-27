@@ -2,8 +2,9 @@
 
 Message objects are yielded by tasks to request work from the event loop.
 Registration messages arrange for the loop to resume a task when an event
-occurs; execution messages run their blocking operation in the loop's thread
-pool.
+occurs; execution messages run blocking operations in the loop's thread pool.
+`ToProcess` is an opt-in exception that submits CPU-bound callables to a
+separate PyMizu process pool.
 
 ## Exported classes
 
