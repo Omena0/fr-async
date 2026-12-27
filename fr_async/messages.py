@@ -411,7 +411,7 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         self.indices = {id(item): index for index, item in enumerate(items)}
         self.completed: deque[tuple[Any, BaseException | None]] = deque()
         self.loop: ExecutionLoop | None = None
-        self.message_waiters: dict[Message, Task] = {}
+        self.message_waiters: dict[Message, Task[Any]] = {}
         self._pending_count = sum(
             0 if isinstance(item, Task) and item.done else
             0 if isinstance(item, Message) and item.is_resolved() else
