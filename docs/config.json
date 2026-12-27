@@ -135,6 +135,10 @@
           "ToThread"
         ],
         [
+          "classes/to-process",
+          "ToProcess"
+        ],
+        [
           "classes/as-completed",
           "AsCompleted"
         ],
