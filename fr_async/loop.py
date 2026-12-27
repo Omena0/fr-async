@@ -603,12 +603,21 @@ class ExecutionLoop:
     def shutdown(self):
         wait = not self._has_timed_out_work
         cancel_futures = self._has_timed_out_work
-        self.executor.shutdown(wait=wait, cancel_futures=cancel_futures)
-        if self._process_executor is not None:
-            self._process_executor.shutdown(
-                wait=wait,
-                cancel_futures=cancel_futures,
-            )
+        self.running = False
+
+        try:
+            self.executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        finally:
+            try:
+                if self._process_executor is not None:
+                    self._process_executor.shutdown(
+                        wait=wait,
+                        cancel_futures=cancel_futures,
+                    )
+            finally:
+                self.selector.close()
+                self.wakeup_r.close()
+                self.wakeup_w.close()
 
 def getEventLoop():
     if not _loop:
