@@ -605,6 +605,16 @@ def test_socket_events() -> Generator[Any, Any, Any]:
     report("socket events", "send + read completed")
 
 
+def test_process_workers_validation() -> Generator[Any, Any, Any]:
+    for value, expected in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.5, TypeError)):
+        try:
+            ExecutionLoop(process_workers=value)
+        except expected:
+            continue
+        raise AssertionError(f"process_workers={value!r} should raise {expected.__name__}")
+    report("process worker validation", "invalid worker counts rejected")
+
+
 def test_process_result() -> Generator[Any, Any, Any]:
     result = yield ToProcess(pow, 2, 10)
     check(result == 1024, f"Unexpected process result: {result!r}")
@@ -1211,6 +1221,7 @@ def main() -> Generator[Any, Any, Any]:
         test_thread_wakeups,
         test_socket_events,
         test_as_completed,
+        test_process_workers_validation,
         test_process_result,
         test_process_keyword_arguments,
         test_process_closure,
