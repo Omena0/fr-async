@@ -1,4 +1,4 @@
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from collections.abc import Generator
 from selectors import SelectorKey
@@ -7,6 +7,7 @@ from collections import deque
 from typing import Any, cast
 import selectors
 import itertools
+import os
 import socket
 import heapq
 import time
@@ -68,7 +69,12 @@ def _background_message[T](message: BackgroundMessage) -> Generator[BackgroundMe
 
 _loop: ExecutionLoop | None = None
 class ExecutionLoop:
-    def __init__(self, scheduler: type[BaseScheduler] | None = None):
+    def __init__(
+        self,
+        scheduler: type[BaseScheduler] | None = None,
+        *,
+        process_workers: int | None = None,
+    ):
         self.scheduler: BaseScheduler = (scheduler or _DequeScheduler)()
         self._run_frames: list[dict[str, float]] = []
 
@@ -84,6 +90,8 @@ class ExecutionLoop:
         self._timer_id = itertools.count()
 
         self.executor = ThreadPoolExecutor()
+        self.process_workers = process_workers
+        self._process_executor: Executor | None = None
         self.completed: SimpleQueue[tuple[Message, Task, Future[Any]]] = SimpleQueue()
         self.abandoned_completions: dict[tuple[Message, Task], int] = {}
         self._has_timed_out_work = False
@@ -96,6 +104,28 @@ class ExecutionLoop:
 
         global _loop
         _loop = self
+
+    @property
+    def process_executor(self) -> Executor:
+        'Create the PyMizu process executor on first use.'
+        if self._process_executor is None:
+            try:
+                from pymizu import PoolExecutor
+            except ImportError as exc:
+                raise RuntimeError(
+                    'ToProcess requires the optional dependency: '
+                    'install fr-async[process].'
+                ) from exc
+
+            workers = self.process_workers
+            if workers is None:
+                workers = os.process_cpu_count() or os.cpu_count() or 1
+            if workers < 1:
+                raise ValueError('process_workers must be at least 1.')
+
+            self._process_executor = PoolExecutor.create(n_workers=workers)
+
+        return self._process_executor
 
     def process_timers(self):
         now = time.monotonic()
@@ -169,7 +199,7 @@ class ExecutionLoop:
 
             remaining = message._pending_count
             if remaining:
-                if message._reg_type in ('execute', 'as_completed'):
+                if message._reg_type in ('execute', 'as_completed', 'process'):
                     key = (message, task)
                     self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + remaining
                     self._has_timed_out_work = True
@@ -558,7 +588,14 @@ class ExecutionLoop:
             self.wakeup_w.send(b'\0')
 
     def shutdown(self):
-        self.executor.shutdown(wait=not self._has_timed_out_work, cancel_futures=self._has_timed_out_work)
+        wait = not self._has_timed_out_work
+        cancel_futures = self._has_timed_out_work
+        self.executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        if self._process_executor is not None:
+            self._process_executor.shutdown(
+                wait=wait,
+                cancel_futures=cancel_futures,
+            )
 
 def getEventLoop():
     if not _loop:
