@@ -4,7 +4,7 @@ The cooperative event loop. It schedules tasks and dispatches yielded messages
 to timers, socket selectors, the thread pool, or (on demand) a PyMizu process
 pool.
 
-**Source:** [fr_async/loop.py:70](fr_async/loop.py:70)
+**Source:** [fr_async/loop.py:76](fr_async/loop.py:76)
 
 ## Constructor
 
