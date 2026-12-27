@@ -1,4 +1,4 @@
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from collections.abc import Generator
 from selectors import SelectorKey
@@ -7,7 +7,9 @@ from collections import deque
 from typing import Any, cast
 import selectors
 import itertools
+import os
 import socket
+import sysconfig
 import heapq
 import time
 
@@ -59,6 +61,10 @@ class _DequeScheduler(BaseScheduler):
 
 _NOTREADY = object()
 
+def _socket_event_mask(message: Message) -> int:
+    return selectors.EVENT_WRITE if isinstance(message, WaitWritable) else selectors.EVENT_READ
+
+
 def _background_message[T](message: BackgroundMessage) -> Generator[BackgroundMessage, Any, Any]:
     message.background = False
     try:
@@ -68,7 +74,18 @@ def _background_message[T](message: BackgroundMessage) -> Generator[BackgroundMe
 
 _loop: ExecutionLoop | None = None
 class ExecutionLoop:
-    def __init__(self, scheduler: type[BaseScheduler] | None = None):
+    def __init__(
+        self,
+        scheduler: type[BaseScheduler] | None = None,
+        *,
+        process_workers: int | None = None,
+    ):
+        if process_workers is not None:
+            if isinstance(process_workers, bool) or not isinstance(process_workers, int):
+                raise TypeError('process_workers must be an integer or None.')
+            if process_workers < 1:
+                raise ValueError('process_workers must be at least 1.')
+
         self.scheduler: BaseScheduler = (scheduler or _DequeScheduler)()
         self._run_frames: list[dict[str, float]] = []
 
@@ -84,6 +101,8 @@ class ExecutionLoop:
         self._timer_id = itertools.count()
 
         self.executor = ThreadPoolExecutor()
+        self.process_workers = process_workers
+        self._process_executor: Executor | None = None
         self.completed: SimpleQueue[tuple[Message, Task, Future[Any]]] = SimpleQueue()
         self.abandoned_completions: dict[tuple[Message, Task], int] = {}
         self._has_timed_out_work = False
@@ -96,6 +115,34 @@ class ExecutionLoop:
 
         global _loop
         _loop = self
+
+    @property
+    def process_executor(self) -> Executor:
+        'Create the PyMizu process executor on first use.'
+        if sysconfig.get_config_var('Py_GIL_DISABLED'):
+            raise RuntimeError(
+                'ToProcess requires a GIL-enabled CPython build; '
+                'use ToThread on free-threaded Python.'
+            )
+
+        if self._process_executor is None:
+            try:
+                from pymizu import PoolExecutor
+            except ImportError as exc:
+                raise RuntimeError(
+                    'ToProcess requires the optional dependency: '
+                    'install fr-async[process].'
+                ) from exc
+
+            workers = self.process_workers
+            if workers is None:
+                workers = os.process_cpu_count() or os.cpu_count() or 1
+            if workers < 1:
+                raise ValueError('process_workers must be at least 1.')
+
+            self._process_executor = PoolExecutor.create(n_workers=workers)
+
+        return self._process_executor
 
     def process_timers(self):
         now = time.monotonic()
@@ -169,7 +216,7 @@ class ExecutionLoop:
 
             remaining = message._pending_count
             if remaining:
-                if message._reg_type in ('execute', 'as_completed'):
+                if message._reg_type in ('execute', 'as_completed', 'process'):
                     key = (message, task)
                     self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + remaining
                     self._has_timed_out_work = True
@@ -191,7 +238,7 @@ class ExecutionLoop:
 
         remaining = message._pending_count
         if remaining:
-            if message._reg_type in ('execute', 'as_completed'):
+            if message._reg_type in ('execute', 'as_completed', 'process'):
                 key = (message, task)
                 self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + remaining
                 self._has_timed_out_work = True
@@ -225,7 +272,10 @@ class ExecutionLoop:
         data = dict(cast('dict[Any, Any]', data))
         del data[message]
         if data:
-            self.selector.modify(key.fileobj, key.events, data)
+            events = 0
+            for pending_message in data:
+                events |= _socket_event_mask(pending_message)
+            self.selector.modify(key.fileobj, events, data)
         else:
             self.selector.unregister(key.fileobj)
 
@@ -250,6 +300,9 @@ class ExecutionLoop:
 
         # Socket
         for message, task in list(key.data.items()):
+            if not event & _socket_event_mask(message):
+                continue
+
             message.resolve(event)
 
             if message.is_resolved():
@@ -262,7 +315,12 @@ class ExecutionLoop:
                 if task.is_ready:
                     self.schedule(task)
 
-        if not key.data:
+        if key.data:
+            events = 0
+            for pending_message in key.data:
+                events |= _socket_event_mask(pending_message)
+            self.selector.modify(key.fileobj, events, key.data)
+        else:
             self.selector.unregister(key.fileobj)
 
     def poll(self):
@@ -309,7 +367,7 @@ class ExecutionLoop:
         start = time.monotonic()
 
         try:
-            result = self.run_task(task)
+            result = task._context.run(self.run_task, task)
         except StopIteration as exc:
             task.done = True
             task.result = exc.value
@@ -326,16 +384,15 @@ class ExecutionLoop:
                 0.0,
                 time.monotonic() - start - frame["paused"],
             )
-
             self.running_tasks.remove(task)
             self._run_frames.pop()
-
             self.scheduler.account(task, runtime)
 
         result = self._check_task_timeout(task, result)
+        self._finish_task(task, result)
 
+    def _finish_task(self, task: Task, result: Any) -> None:
         parent = task.parent
-
         self._resolve_joiners(task)
 
         if parent is task and task.done:
@@ -349,46 +406,45 @@ class ExecutionLoop:
                 self.schedule(parent, parent.parent, immediate=True)
             return
 
-        if result is _NOTREADY:
-            return
+        if result is not _NOTREADY:
+            self._dispatch_result(task, result, parent)
 
+    def _dispatch_result(
+        self,
+        task: Task,
+        result: Any,
+        parent: Task | None,
+    ) -> None:
         if isinstance(result, BackgroundMessage) and result.background:
             result = Task(_background_message(result), background=True, immediate=True)
 
         if isinstance(result, Task) and not task.done:
             log(f'{result.immediate=}')
             log(f'{result.background=}')
-            if result.background:
-                self.schedule(cast('Task[Any]', result), immediate=result.immediate)
-                task.return_value(result)
+            child = cast('Task[Any]', result)
+
+            if child.background:
+                self.schedule(child, immediate=child.immediate)
+                task.return_value(child)
                 self.schedule(task, task.parent, immediate=True)
-                return
-            # Non-background child: wait for its result via TaskJoin
-            self.handle_message(task, TaskJoin(cast('Task[Any]', result)))
-            self.schedule(cast('Task[Any]', result), task, immediate=result.immediate)
+            else:
+                self.handle_message(task, TaskJoin(child))
+                self.schedule(child, task, immediate=child.immediate)
             return
 
         if isinstance(result, Message):
             self.handle_message(task, result)
-            return
-
-        if isinstance(result, Messages):
+        elif isinstance(result, Messages):
             for message in result.messages:
                 self.handle_message(task, message)
-            return
-
-        # Generator yielded None — not done yet, reschedule
-        if result is None and not task.done:
+        elif result is None and not task.done:
             self.schedule(task)
-            return
-
-        if parent is not None:
+        elif parent is not None:
             parent.return_value(result)
             log('Rescheduling immediately')
             self.schedule(parent, parent.parent, immediate=True)
         elif not task.done:
             self.schedule(task)
-
     def _check_task_timeout(self, task: Task, result: Any) -> Any:
         deadline = task._timeout_deadline
         timed_out_now = deadline is not None and time.monotonic() >= deadline
@@ -554,11 +610,27 @@ class ExecutionLoop:
     def thread_completed(self, message: Message, task: Task, future: Future[Any]):
         self.completed.put((message, task, future))
 
-        with suppress(BlockingIOError):
+        with suppress(OSError):
             self.wakeup_w.send(b'\0')
 
     def shutdown(self):
-        self.executor.shutdown(wait=not self._has_timed_out_work, cancel_futures=self._has_timed_out_work)
+        wait = not self._has_timed_out_work
+        cancel_futures = self._has_timed_out_work
+        self.running = False
+
+        try:
+            self.executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        finally:
+            try:
+                if self._process_executor is not None:
+                    self._process_executor.shutdown(
+                        wait=wait,
+                        cancel_futures=cancel_futures,
+                    )
+            finally:
+                self.selector.close()
+                self.wakeup_r.close()
+                self.wakeup_w.close()
 
 def getEventLoop():
     if not _loop:

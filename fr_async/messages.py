@@ -32,11 +32,13 @@ def register_event(self: MessageWithSocket, task: Task, event: int):
     _loop = getEventLoop()
 
     try:
-        old = _loop.selector.get_key(self.socket).data
+        key = _loop.selector.get_key(self.socket)
     except KeyError:
         _loop.selector.register(self.socket, event, {self: task})
     else:
-        _loop.selector.modify(self.socket, event, old | {self: task})
+        data = dict(key.data)
+        data[self] = task
+        _loop.selector.modify(self.socket, key.events | event, data)
 
 # Event loop messaging base classes
 class Message:
@@ -240,17 +242,35 @@ class ToThread[T, **P](BackgroundMessage, YieldTypeIs[T]):
             lambda future, _loop=_loop: _loop.thread_completed(self, task, future)
         )
 
+class ToProcess[T, **P](ToThread[T, P]):
+    'Run a callable in the PyMizu process pool and return its result.'
+    __slots__ = ()
+
+    _reg_type = 'process'
+
+    def register(self, task: Task):
+        'Submit the callable to the event loop process pool.'
+        _loop: ExecutionLoop = getEventLoop()
+
+        self.future = _loop.process_executor.submit(
+            self.func, *self.args, **self.kwargs
+        )
+        self.future.add_done_callback(
+            lambda future, _loop=_loop: _loop.thread_completed(self, task, future)
+        )
+
+
 class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator[T]]]):
-    'Run thread operations and/or task groups, yielding results as they complete.'
+    'Run thread/process operations and/or task groups, yielding results as they complete.'
     __slots__ = ('completed', 'loop', 'operations', 'targets')
 
     _type = 'register'
     _reg_type = 'as_completed'
 
-    def __init__(self, *items: ToThread[T, Any] | Task[T], background: bool = False, timeout: float | None = None):
+    def __init__(self, *items: ToThread[T, Any] | ToProcess[T, Any] | Task[T], background: bool = False, timeout: float | None = None):
         'Store thread operations and task targets, initialize completion tracking.'
         super().__init__(background=background, timeout=timeout)
-        self.operations: tuple[ToThread[T, Any], ...] = tuple(
+        self.operations: tuple[ToThread[T, Any] | ToProcess[T, Any], ...] = tuple(
             i for i in items if isinstance(i, ToThread)
         )
         self.targets: tuple[Task[T], ...] = tuple(
@@ -261,7 +281,7 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
         self.loop: ExecutionLoop | None = None
 
     def register(self, task: Task):
-        'Submit all operations to the thread pool and register all task targets as joiners.'
+        'Submit operations to their respective executors and register task targets as joiners.'
         _loop: ExecutionLoop = getEventLoop()
         self.loop = _loop
 
@@ -271,7 +291,8 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
             return
 
         for operation in self.operations:
-            future: Future[Any] = _loop.executor.submit(
+            executor = _loop.process_executor if isinstance(operation, ToProcess) else _loop.executor
+            future: Future[Any] = executor.submit(
                 operation.func, *operation.args, **operation.kwargs
             )
             future.add_done_callback(
@@ -290,7 +311,7 @@ class AsCompleted[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, Generator
             self.resolve([])
 
     def receive(self, future: Future[Any]) -> bool:
-        'Record one thread future result and report whether iteration can begin.'
+        'Record one executor future result and report whether iteration can begin.'
         try:
             self.completed.append((future.result(), None))
         except BaseException as exc:
@@ -507,6 +528,7 @@ __all__ = [
     'Sleep',
     'TaskJoin',
     'ToThread',
+    'ToProcess',
     'WaitReadable',
     'WaitWritable',
 ]

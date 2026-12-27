@@ -14,6 +14,8 @@ import os
 import shutil
 import subprocess
 from datetime import datetime, UTC
+import sysconfig
+from contextvars import ContextVar
 
 from .classes import Task, TaskGroup, Yieldable
 from .loop import ExecutionLoop
@@ -22,6 +24,7 @@ from .messages import (
     Messages,
     Sleep,
     ToThread,
+    ToProcess,
     WaitReadable,
     WaitWritable,
 )
@@ -439,6 +442,15 @@ def thread_transform(value: int, *, multiplier: int, offset: int) -> int:
     return value * multiplier + offset
 
 
+def process_transform(value: int, *, multiplier: int, offset: int) -> int:
+    return value * multiplier + offset
+
+
+def delayed_process_value(delay: float, value: int) -> int:
+    time.sleep(delay)
+    return value
+
+
 def delayed_background_worker(events: list[str]) -> Generator[Any, Any, Any]:
     events.append("started")
     yield Sleep(0.05)
@@ -454,6 +466,28 @@ def shared_timer_task(delay: float, obs: list[float]) -> Generator[Any, Any, Any
 # Tests
 # ------------------------------------------------------------
 
+
+def test_contextvar_isolation() -> Generator[Any, Any, Any]:
+    value = ContextVar("fr_async_test_value", default="unset")
+    value.set("parent")
+
+    def worker(result: str) -> Generator[Any, Any, Any]:
+        check(value.get() == "parent", "Task did not inherit its creation context")
+        value.set(result)
+        yield None
+        yield Sleep(0.001)
+        return value.get()
+
+    first = Task(worker("first"))
+    second = Task(worker("second"))
+    first_result = yield first
+    second_result = yield second
+
+    check(first_result == "first", f"First task context was not preserved: {first_result!r}")
+    check(second_result == "second", f"Second task context was not isolated: {second_result!r}")
+    check(value.get() == "parent", f"Child task modified parent context: {value.get()!r}")
+    report("ContextVar task isolation", "inheritance, isolation, and resumption")
+    
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
     for name, delay in (("zero", 0), ("negative", -0.02), ("1ms", 0.001)):
@@ -597,6 +631,89 @@ def test_socket_events() -> Generator[Any, Any, Any]:
     left.close()
     right.close()
     report("socket events", "send + read completed")
+
+
+def test_socket_mixed_direction_waits() -> Generator[Any, Any, Any]:
+    left, right = socket.socketpair()
+    events: list[str] = []
+
+    def wait_readable() -> Generator[Any, Any, Any]:
+        yield WaitReadable(left)
+        events.append("read")
+
+    def wait_writable() -> Generator[Any, Any, Any]:
+        yield WaitWritable(left)
+        events.append("write")
+
+    yield Task(wait_readable(), background=True)
+    yield Task(wait_writable(), background=True)
+    yield Sleep(0.005)
+
+    check(events == ["write"], f"Unexpected readiness before sending: {events!r}")
+    right.sendall(b"x")
+    yield from wait_until(lambda: "read" in events, timeout=1.0, message="read wait did not resolve")
+    check(events == ["write", "read"], f"Unexpected readiness order: {events!r}")
+
+    left.close()
+    right.close()
+    report("mixed socket read/write waits", "read and write readiness stayed independent")
+
+
+def test_process_workers_validation() -> Generator[Any, Any, Any]:
+    for value, expected in ((0, ValueError), (-1, ValueError), (True, TypeError), (1.5, TypeError)):
+        try:
+            ExecutionLoop(process_workers=value)
+        except expected:
+            continue
+        message = f"process_workers={value!r} should raise {expected.__name__}"
+        raise AssertionError(message)
+    report("process worker validation", "invalid worker counts rejected")
+    yield from ()
+
+
+def test_process_result() -> Generator[Any, Any, Any]:
+    result = yield ToProcess(pow, 2, 10)
+    check(result == 1024, f"Unexpected process result: {result!r}")
+    report("process result", f"result={result}")
+
+
+def test_process_keyword_arguments() -> Generator[Any, Any, Any]:
+    result = yield ToProcess(process_transform, 7, multiplier=6, offset=4)
+    check(result == 46, f"Unexpected process result: {result!r}")
+    report("process keyword arguments", f"result={result}")
+
+
+def test_process_closure() -> Generator[Any, Any, Any]:
+    multiplier = 9
+
+    def multiply(value: int) -> int:
+        return value * multiplier
+
+    result = yield ToProcess(multiply, 8)
+    check(result == 72, f"Unexpected closure result: {result!r}")
+    report("process closure", f"result={result}")
+
+
+def test_process_timeout() -> Generator[Any, Any, Any]:
+    try:
+        yield ToProcess(delayed_process_value, 0.05, 999, timeout=0.005)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("ToProcess message timeout did not fire")
+
+    result = yield Sleep(0.07)
+    check(result is None, f"Late process result leaked into the task: {result!r}")
+    report("process timeout", "late completion discarded after timeout")
+
+
+def test_process_as_completed() -> Generator[Any, Any, Any]:
+    results = list((yield AsCompleted(
+        ToProcess(pow, 2, 8),
+        ToThread(thread_transform, 3, multiplier=4, offset=1),
+    )))
+    check(sorted(results) == [13, 256], f"Unexpected mixed results: {results!r}")
+    report("mixed process/thread AsCompleted", f"results={results}")
 
 
 def test_as_completed() -> Generator[Any, Any, Any]:
@@ -1166,13 +1283,21 @@ def main() -> Generator[Any, Any, Any]:
     tests = (
         # Original tests
         test_sleep_edges,
+        test_contextvar_isolation,
         test_sleep_accuracy,
         test_periodic_timing,
         test_multiple_blockers,
         test_concurrent_timers,
         test_thread_wakeups,
         test_socket_events,
+        test_socket_mixed_direction_waits,
         test_as_completed,
+        test_process_workers_validation,
+        test_process_result,
+        test_process_keyword_arguments,
+        test_process_closure,
+        test_process_timeout,
+        test_process_as_completed,
         test_thread_exception,
         test_as_completed_exception,
         test_background_stop,
@@ -1208,6 +1333,16 @@ def main() -> Generator[Any, Any, Any]:
         test_extreme_timer_fanout,
         test_extreme_thread_pool,
     )
+
+    if sysconfig.get_config_var("Py_GIL_DISABLED"):
+        process_tests = {
+            test_process_result,
+            test_process_keyword_arguments,
+            test_process_closure,
+            test_process_timeout,
+            test_process_as_completed,
+        }
+        tests = tuple(test for test in tests if test not in process_tests)
 
     repeats = REPORT_REPEATS
 

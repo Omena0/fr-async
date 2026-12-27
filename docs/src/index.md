@@ -38,8 +38,8 @@ then drives it until no scheduled or pending work remains.
 - [Classes](modules/classes.md) — tasks, task groups, callable wrappers, and
   file access.
 - [Event loop](modules/loop.md) — execution, scheduling, and loop lookup.
-- [Messages](modules/messages.md) — timers, sockets, thread-pool work, joins,
-  and file operations.
+- [Messages](modules/messages.md) — timers, sockets, thread/process work,
+  joins, and file operations.
 - [Schedulers](modules/scheduler.md) — scheduler interface and EEVDF scheduler.
 - [Exceptions](modules/exceptions.md) — runtime exception types.
 - [Typing](modules/typing.md) — message typing markers and file aliases.

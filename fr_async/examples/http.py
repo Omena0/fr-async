@@ -68,7 +68,7 @@ def handle_request(request: bytes) -> tuple[bytes, int | None, int | None]:
 
     # Send file
     fd = os.open(path, os.O_RDONLY)
-    size = size = os.fstat(fd).st_size
+    size = os.fstat(fd).st_size
     return make_http(b'', size=size), fd, size
 
 serve_root = b'.'

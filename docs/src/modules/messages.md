@@ -2,8 +2,9 @@
 
 Message objects are yielded by tasks to request work from the event loop.
 Registration messages arrange for the loop to resume a task when an event
-occurs; execution messages run their blocking operation in the loop's thread
-pool.
+occurs; execution messages run blocking operations in the loop's thread pool.
+`ToProcess` is an opt-in exception that submits CPU-bound callables to a
+separate PyMizu process pool.
 
 ## Exported classes
 
@@ -24,19 +25,21 @@ The module's `__all__` contains the following classes:
 - [Accept](../classes/accept.md) — accepts all currently queued connections.
   [Source](fr_async/messages.py:177)
 - [ToThread](../classes/to-thread.md) — runs a callable in the thread pool.
-  [Source](fr_async/messages.py:209)
-- [AsCompleted](../classes/as-completed.md) — exposes thread-pool results in
-  completion order. [Source](fr_async/messages.py:240)
+  [Source](fr_async/messages.py:212)
+- [ToProcess](../classes/to-process.md) — runs a callable in a PyMizu worker
+  process. Requires the `process` extra.
+- [AsCompleted](../classes/as-completed.md) — exposes thread, process, and
+  task results in completion order. [Source](fr_async/messages.py:261)
 - [TaskJoin](../classes/task-join.md) — waits for one task and returns its
-  result. [Source](fr_async/messages.py:308)
+  result. [Source](fr_async/messages.py:353)
 - [TaskGroupCollect](../classes/task-group-collect.md) — collects task results
-  in input order. [Source](fr_async/messages.py:331)
+  in input order. [Source](fr_async/messages.py:376)
 - [TaskGroupAsCompleted](../classes/task-group-as-completed.md) — exposes task
-  results in completion order. [Source](fr_async/messages.py:368)
+  results in completion order. [Source](fr_async/messages.py:261)
 - [FileRead](../classes/file-read.md) — performs a file read in the thread
-  pool. [Source](fr_async/messages.py:426)
+  pool. [Source](fr_async/messages.py:481)
 - [FileWrite](../classes/file-write.md) — performs a file write in the thread
-  pool. [Source](fr_async/messages.py:441)
+  pool. [Source](fr_async/messages.py:496)
 
 ## Additional public module names
 

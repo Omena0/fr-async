@@ -3,7 +3,7 @@
 An execution message that writes text or bytes to an already-open file in the
 event loop's thread pool.
 
-**Source:** [fr_async/messages.py:441](fr_async/messages.py:441)
+**Source:** [fr_async/messages.py:496](fr_async/messages.py:496)
 
 ## Constructor
 

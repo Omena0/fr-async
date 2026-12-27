@@ -30,6 +30,7 @@ jobs:
         id: lint
         run: |
           ruff check --fix . > /tmp/ruff_output.txt 2>&1 || true
+          ruff check .
 
       - name: Commit autofixes
         if: github.ref == 'refs/heads/main'

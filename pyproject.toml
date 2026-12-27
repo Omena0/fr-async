@@ -32,6 +32,9 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+process = ["pymizu[cloudpickle]>=0.1.1"]
+
 [project.urls]
 Documentation = "https://omena0.dev/fr-async"
 Repository = "https://github.com/Omena0/fr-async"

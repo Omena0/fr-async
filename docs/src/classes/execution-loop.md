@@ -1,14 +1,19 @@
 # `ExecutionLoop`
 
 The cooperative event loop. It schedules tasks and dispatches yielded messages
-to timers, socket selectors, or the thread pool.
+to timers, socket selectors, the thread pool, or (on demand) a PyMizu process
+pool.
 
-**Source:** [fr_async/loop.py:70](fr_async/loop.py:70)
+**Source:** [fr_async/loop.py:76](fr_async/loop.py:76)
 
 ## Constructor
 
 ```python
-ExecutionLoop(scheduler: type[BaseScheduler] | None = None)
+ExecutionLoop(
+    scheduler: type[BaseScheduler] | None = None,
+    *,
+    process_workers: int | None = None,
+)
 ```
 
 Creates the default deque-based scheduler when `scheduler` is omitted.
@@ -22,9 +27,12 @@ Construction also makes this instance the module-level loop returned by
 - `scheduler` is the scheduler instance.
 - `selector` is the platform default socket selector.
 - `running` controls the main loop while `run()` is active.
-- `pending` counts outstanding timer, socket, join, and thread work.
+- `pending` counts outstanding timer, socket, join, thread, and process work.
 - `running_tasks` contains tasks currently being advanced.
 - `executor` is the `ThreadPoolExecutor` used for blocking operations.
+- `process_workers` configures the optional PyMizu worker count.
+- `process_executor` lazily creates the PyMizu `PoolExecutor` when first
+  accessed; it requires the `process` extra.
 - `timers` is the timer heap used by the loop.
 
 These attributes expose implementation state; changing them directly can
@@ -89,7 +97,8 @@ let the loop invoke them:
   queues a worker completion and wakes the selector.
 - `pause_accounting()` is a context manager that excludes the enclosed time
   from currently active task runtime accounting.
-- `shutdown()` shuts down the thread pool. `run()` calls it automatically.
+- `shutdown()` shuts down the thread pool and, if created, the process pool.
+  `run()` calls it automatically.
 
 ## Related function
 

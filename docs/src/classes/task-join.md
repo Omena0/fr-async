@@ -3,7 +3,7 @@
 A background-capable message used to wait for one target task and obtain its
 result.
 
-**Source:** [fr_async/messages.py:308](fr_async/messages.py:308)
+**Source:** [fr_async/messages.py:353](fr_async/messages.py:353)
 
 ## Constructor
 
