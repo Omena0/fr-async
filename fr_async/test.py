@@ -598,7 +598,7 @@ def test_audit_api_scheduler_regressions() -> Generator[Any, Any, Any]:
 def test_nested_current_task_restore() -> Generator[Any, Any, Any]:
     loop = getEventLoop()
     current = Task.get_current()
-    loop.schedule(Task(lambda: None))
+    loop.schedule(Task(lambda: None), immediate=True)
     loop.run_one()
     check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
     yield None
