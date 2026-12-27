@@ -43,6 +43,12 @@ def timeout(seconds: float):
 
     if old_deadline is not None:
         loop._clear_task_timeout(task)
+        loop.timers = [
+            entry for entry in loop.timers
+            if not (entry[2] is None and entry[3] is task and entry[0] == old_deadline)
+        ]
+        import heapq
+        heapq.heapify(loop.timers)
 
     task.timeout = seconds
     task._timeout_started = False
