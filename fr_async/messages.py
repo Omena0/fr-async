@@ -153,7 +153,7 @@ class Sleep[T: float](BackgroundMessage, YieldTypeIs[ReturnsAfter[T, None]]):
 
         heapq.heappush(
             _loop.timers,
-            (self.until, next(_loop._timer_id), self, task)
+            (self.until, next(_loop._timer_id), self, task, False)
         )
 
 # Sockets
