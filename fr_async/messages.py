@@ -460,9 +460,11 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         if self.mode == 'completed':
             self.completed.append((result, exception))
             if not self.is_resolved():
+                self._collect_result = iter(self)
                 self.resolve([])
-                waiter.return_value(iter(self))
+                waiter.return_value(self._collect_result)
         elif not self._pending_count:
+            self._collect_result = self.results
             self.resolve([])
             waiter.return_value(self.results)
 
@@ -477,8 +479,10 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
 
     def _finish_registration(self, task: Task) -> None:
         if self.mode == 'completed':
-            task.return_value(iter(self))
+            self._collect_result = iter(self)
+            task.return_value(self._collect_result)
         else:
+            self._collect_result = self.results
             task.return_value(self.results)
         self.resolve([])
 
