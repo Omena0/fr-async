@@ -3,7 +3,7 @@
 A background-capable message that waits for a group of tasks and exposes their
 results in completion order rather than insertion order.
 
-**Source:** [fr_async/messages.py:368](fr_async/messages.py:368)
+**Source:** [fr_async/messages.py:261](fr_async/messages.py:261)
 
 ## Constructor
 
