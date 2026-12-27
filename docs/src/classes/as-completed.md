@@ -3,7 +3,7 @@
 Submits [ToThread](to-thread.md) and [ToProcess](to-process.md) operations,
 plus tasks, and exposes their results as an iterator in completion order.
 
-**Source:** [fr_async/messages.py:240](fr_async/messages.py:240)
+**Source:** [fr_async/messages.py:261](fr_async/messages.py:261)
 
 ## Constructor
 
