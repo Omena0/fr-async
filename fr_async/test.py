@@ -445,6 +445,11 @@ def process_transform(value: int, *, multiplier: int, offset: int) -> int:
     return value * multiplier + offset
 
 
+def delayed_process_value(delay: float, value: int) -> int:
+    time.sleep(delay)
+    return value
+
+
 def delayed_background_worker(events: list[str]) -> Generator[Any, Any, Any]:
     events.append("started")
     yield Sleep(0.05)
@@ -664,6 +669,19 @@ def test_process_closure() -> Generator[Any, Any, Any]:
     result = yield ToProcess(multiply, 8)
     check(result == 72, f"Unexpected closure result: {result!r}")
     report("process closure", f"result={result}")
+
+
+def test_process_timeout() -> Generator[Any, Any, Any]:
+    try:
+        yield ToProcess(delayed_process_value, 0.05, 999, timeout=0.005)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("ToProcess message timeout did not fire")
+
+    result = yield Sleep(0.07)
+    check(result is None, f"Late process result leaked into the task: {result!r}")
+    report("process timeout", "late completion discarded after timeout")
 
 
 def test_process_as_completed() -> Generator[Any, Any, Any]:
@@ -1254,6 +1272,7 @@ def main() -> Generator[Any, Any, Any]:
         test_process_result,
         test_process_keyword_arguments,
         test_process_closure,
+        test_process_timeout,
         test_process_as_completed,
         test_thread_exception,
         test_as_completed_exception,
@@ -1296,6 +1315,7 @@ def main() -> Generator[Any, Any, Any]:
             test_process_result,
             test_process_keyword_arguments,
             test_process_closure,
+            test_process_timeout,
             test_process_as_completed,
         }
         tests = tuple(test for test in tests if test not in process_tests)
