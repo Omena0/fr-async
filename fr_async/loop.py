@@ -97,7 +97,7 @@ class ExecutionLoop:
         self.running_tasks: set[Task] = set()
         self._current_task: Task | None = None
 
-        self.timers: list[tuple[float, int, Message | None, Task]] = []
+        self.timers: list[tuple[float, int, Message | None, Task, bool]] = []
         self._timer_id = itertools.count()
 
         self.executor = ThreadPoolExecutor()
@@ -148,12 +148,10 @@ class ExecutionLoop:
         now = time.monotonic()
 
         while self.timers and self.timers[0][0] <= now:
-            deadline, _sequence, message, task = heapq.heappop(self.timers)
+            deadline, _sequence, message, task, is_timeout = heapq.heappop(self.timers)
 
             # A Sleep has both its own deadline and, optionally, a timeout.
-            if message is not None and (
-                not isinstance(message, Sleep) or deadline != message.until
-            ):
+            if message is not None and is_timeout:
                 self.pending -= 1
                 if not message.is_resolved():
                     self._cancel_message_wait(message, task)
@@ -177,7 +175,7 @@ class ExecutionLoop:
 
     def _discard_stale_timeout_timers(self) -> None:
         while self.timers:
-            deadline, _sequence, message, task = self.timers[0]
+            deadline, _sequence, message, task, _is_timeout = self.timers[0]
             if message is not None or task._timeout_deadline == deadline:
                 return
             heapq.heappop(self.timers)
@@ -191,7 +189,7 @@ class ExecutionLoop:
         task._timeout_deadline = deadline
         heapq.heappush(
             self.timers,
-            (deadline, next(self._timer_id), None, task),
+            (deadline, next(self._timer_id), None, task, True),
         )
         self.pending += 1
 
@@ -211,6 +209,15 @@ class ExecutionLoop:
         task.throw_value(TaskTimeoutError(f'{task!r} exceeded its {task.timeout}s timeout'))
         self.schedule(task, immediate=True)
 
+    @staticmethod
+    def _abandoned_completion_count(message: Message, remaining: int) -> int:
+        if message._reg_type == 'as_completed':
+            pending_targets = sum(not target.done for target in getattr(message, 'targets', ()))
+            return max(0, remaining - pending_targets)
+        if message._reg_type in ('thread', 'process') or message._type == 'execute':
+            return remaining
+        return 0
+
     def _cancel_task_waits(self, task: Task) -> None:
         for message in tuple(task.wait_for):
             self._remove_timer_wait(message, task)
@@ -219,9 +226,10 @@ class ExecutionLoop:
 
             remaining = message._pending_count
             if remaining:
-                if message._reg_type in ('execute', 'as_completed', 'process'):
+                abandoned = self._abandoned_completion_count(message, remaining)
+                if abandoned:
                     key = (message, task)
-                    self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + remaining
+                    self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + abandoned
                     self._has_timed_out_work = True
                 self.pending -= remaining
                 message._pending_count = 0
@@ -241,9 +249,10 @@ class ExecutionLoop:
 
         remaining = message._pending_count
         if remaining:
-            if message._reg_type in ('execute', 'as_completed', 'process'):
+            abandoned = self._abandoned_completion_count(message, remaining)
+            if abandoned:
                 key = (message, task)
-                self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + remaining
+                self.abandoned_completions[key] = self.abandoned_completions.get(key, 0) + abandoned
                 self._has_timed_out_work = True
             self.pending -= remaining
             message._pending_count = 0
@@ -254,11 +263,14 @@ class ExecutionLoop:
 
     def _remove_timer_wait(self, message: Message, task: Task) -> None:
         kept = [entry for entry in self.timers if not (entry[2] is message and entry[3] is task)]
-        removed = len(self.timers) - len(kept)
-        if removed:
+        removed_timeouts = sum(
+            entry[4] for entry in self.timers
+            if entry[2] is message and entry[3] is task
+        )
+        if len(kept) != len(self.timers):
             self.timers = kept
             heapq.heapify(self.timers)
-            self.pending -= removed
+            self.pending -= removed_timeouts
 
     def _remove_socket_wait(self, message: Message) -> None:
         if not isinstance(message, MessageWithSocket):
@@ -551,7 +563,7 @@ class ExecutionLoop:
             deadline = time.monotonic() + message.timeout
             heapq.heappush(
                 self.timers,
-                (deadline, next(self._timer_id), message, task),
+                (deadline, next(self._timer_id), message, task, True),
             )
             self.pending += 1
 
