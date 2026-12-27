@@ -367,7 +367,7 @@ class ExecutionLoop:
         start = time.monotonic()
 
         try:
-            result = self.run_task(task)
+            result = task._context.run(self.run_task, task)
         except StopIteration as exc:
             task.done = True
             task.result = exc.value
