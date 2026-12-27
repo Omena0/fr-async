@@ -445,6 +445,8 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
         *,
         pending: bool = True,
     ) -> None:
+        if pending and self._pending_count <= 0:
+            return
         self.results[index] = exception if exception is not None else result
         if pending:
             self._pending_count -= 1
