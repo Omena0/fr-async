@@ -494,12 +494,6 @@ def test_contextvar_isolation() -> Generator[Any, Any, Any]:
     
 
 def test_audit_loop_regressions() -> Generator[Any, Any, Any]:
-    loop = getEventLoop()
-    current = Task.get_current()
-    loop.schedule(Task(lambda: None))
-    loop.run_one()
-    check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
-
     resumed = False
     def empty_messages() -> Generator[Any, Any]:
         nonlocal resumed
@@ -588,6 +582,14 @@ def test_audit_api_scheduler_regressions() -> Generator[Any, Any, Any]:
     check(sleeping_entity is not None and sleeping_entity.inactive_since is not None, 'EEVDF did not mark a blocked task inactive')
     yield sleeping_child.join()
     report('audit API and scheduler regressions', 'Yieldable data and EEVDF sleeper state')
+
+def test_nested_current_task_restore() -> Generator[Any, Any, Any]:
+    loop = getEventLoop()
+    current = Task.get_current()
+    loop.schedule(Task(lambda: None))
+    loop.run_one()
+    check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
+    report('nested current task restoration', 'outer task context survived nested run_one')
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
     for name, delay in (("zero", 0), ("negative", -0.02), ("1ms", 0.001)):
@@ -1384,9 +1386,6 @@ def main() -> Generator[Any, Any, Any]:
         # Original tests
         test_sleep_edges,
         test_contextvar_isolation,
-        test_audit_loop_regressions,
-        test_audit_collection_regressions,
-        test_audit_api_scheduler_regressions,
         test_sleep_accuracy,
         test_periodic_timing,
         test_multiple_blockers,
@@ -1435,6 +1434,12 @@ def main() -> Generator[Any, Any, Any]:
         test_extreme_task_count,
         test_extreme_timer_fanout,
         test_extreme_thread_pool,
+
+        # Audit regressions
+        test_audit_loop_regressions,
+        test_audit_collection_regressions,
+        test_audit_api_scheduler_regressions,
+        test_nested_current_task_restore,
     )
 
     if sysconfig.get_config_var("Py_GIL_DISABLED"):
