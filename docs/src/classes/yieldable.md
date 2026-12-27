@@ -34,7 +34,8 @@ function immediately to obtain the generator and wraps that generator in a
 when the task runs.
 
 - `background` and `immediate` set the corresponding task flags.
-- `data` initializes task data for ordinary callables.
+- `data` initializes task data for both ordinary callables and generator
+  functions.
 - `timeout` configures the task's first-run timeout.
 - Remaining positional and keyword arguments are passed to the wrapped
   callable.
