@@ -150,12 +150,13 @@ class ExecutionLoop:
         while self.timers and self.timers[0][0] <= now:
             deadline, _sequence, message, task = heapq.heappop(self.timers)
 
-            # Message timeout timer (message is not None and not a Sleep)
-            if message is not None and not isinstance(message, Sleep):
-                if message.is_resolved():
-                    continue
+            # A Sleep has both its own deadline and, optionally, a timeout.
+            if message is not None and (
+                not isinstance(message, Sleep) or deadline != message.until
+            ):
                 self.pending -= 1
-                self._cancel_message_wait(message, task)
+                if not message.is_resolved():
+                    self._cancel_message_wait(message, task)
                 continue
 
             # Task-level timeout timer (message is None)
@@ -167,8 +168,10 @@ class ExecutionLoop:
                 self._expire_task(task)
                 continue
 
-            # Sleep timer (message is a Sleep)
+            # Sleep deadline.
             self.pending -= 1
+            self._remove_timer_wait(message, task)
+            message.resolve([])
             if task.is_ready:
                 self.schedule(task)
 
@@ -255,6 +258,7 @@ class ExecutionLoop:
         if removed:
             self.timers = kept
             heapq.heapify(self.timers)
+            self.pending -= removed
 
     def _remove_socket_wait(self, message: Message) -> None:
         if not isinstance(message, MessageWithSocket):
@@ -282,6 +286,7 @@ class ExecutionLoop:
     @staticmethod
     def _remove_join_wait(message: Message, task: Task) -> None:
         targets = getattr(message, 'targets', ())
+        targets = (*targets, *(item for item in getattr(message, 'items', ()) if isinstance(item, Task)))
         target = getattr(message, 'target', None)
         if target is not None:
             targets = (*targets, target)
@@ -430,6 +435,7 @@ class ExecutionLoop:
                 self.schedule(task, task.parent, immediate=True)
             else:
                 self.handle_message(task, TaskJoin(child))
+                self.scheduler.deactivate(task)
                 self.schedule(child, task, immediate=child.immediate)
             return
 
@@ -494,6 +500,7 @@ class ExecutionLoop:
                 message.task_completed(task, waiter)
             else:
                 message.resolve([])
+                message._collect_result = task.result
                 waiter.return_value(task.result)
             if waiter.is_ready:
                 self.schedule(waiter)
@@ -609,7 +616,9 @@ class ExecutionLoop:
                 continue
 
             try:
-                task.return_value(future.result())
+                value = future.result()
+                message._collect_result = value
+                task.return_value(value)
             except BaseException as exc:
                 task.throw_value(exc)
 
