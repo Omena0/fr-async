@@ -18,9 +18,12 @@ import sysconfig
 from contextvars import ContextVar
 
 from .classes import Task, TaskGroup, Yieldable
+from .exceptions import TaskTimeoutError
 from .loop import ExecutionLoop
+from .utils import timeout
 from .messages import (
     AsCompleted,
+    Collect,
     Messages,
     Sleep,
     ToThread,
@@ -488,6 +491,72 @@ def test_contextvar_isolation() -> Generator[Any, Any, Any]:
     check(value.get() == "parent", f"Child task modified parent context: {value.get()!r}")
     report("ContextVar task isolation", "inheritance, isolation, and resumption")
     
+
+def test_audit_regressions() -> Generator[Any, Any, Any]:
+    loop = __import__('fr_async.loop', fromlist=['getEventLoop']).getEventLoop()
+    current = Task.get_current()
+    loop.schedule(Task(lambda: None))
+    loop.run_one()
+    check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
+
+    resumed = False
+    def empty_messages():
+        nonlocal resumed
+        yield Messages([])
+        resumed = True
+    yield Task(empty_messages())
+    check(resumed, 'Messages([]) left its task permanently blocked')
+
+    try:
+        yield Sleep(0.05, timeout=0.002)
+    except TaskTimeoutError:
+        sleep_timeout = True
+    else:
+        sleep_timeout = False
+    check(sleep_timeout, 'Sleep timeout did not raise TaskTimeoutError')
+
+    try:
+        with timeout(0.002):
+            yield Sleep(0.05)
+    except TaskTimeoutError:
+        context_timeout = True
+    else:
+        context_timeout = False
+    check(context_timeout, 'timeout() context did not expire')
+
+    collected = yield Collect(ToThread(lambda: 23))
+    check(collected == [23], f'Collect(ToThread(...)) returned {collected!r}')
+
+    done_a = Task(lambda: 'a')
+    done_b = Task(lambda: 'b')
+    done_a()
+    done_b()
+    completed = yield Collect(done_a, done_b, mode='completed')
+    check(list(completed) == ['a', 'b'], 'Collect(mode=completed) lost already-completed tasks')
+
+    async_timeout_child = Task((lambda: (yield Sleep(0.03)))())
+    loop.schedule(async_timeout_child)
+    try:
+        yield AsCompleted(ToThread(time.sleep, 0.05), async_timeout_child, timeout=0.002)
+    except TaskTimeoutError:
+        pass
+    yield Sleep(0.07)
+    check(not loop.abandoned_completions, 'AsCompleted timeout left stale abandoned task-completion accounting')
+
+    collect_child = Task((lambda: (yield Sleep(0.03)))())
+    loop.schedule(collect_child)
+    try:
+        yield Collect(collect_child, timeout=0.002)
+    except TaskTimeoutError:
+        pass
+    check(not collect_child._joiners, 'Timed-out Collect left a child joiner registered')
+
+    @Yieldable
+    def data_generator():
+        yield None
+    data_task = data_generator(data={'audit': 1})
+    check(data_task.data.audit == 1, 'Yieldable dropped data for a generator function')
+    report('audit regression coverage', 'timeouts, collection, task context, empty messages, Yieldable data')
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
     for name, delay in (("zero", 0), ("negative", -0.02), ("1ms", 0.001)):
@@ -1284,6 +1353,7 @@ def main() -> Generator[Any, Any, Any]:
         # Original tests
         test_sleep_edges,
         test_contextvar_isolation,
+        test_audit_regressions,
         test_sleep_accuracy,
         test_periodic_timing,
         test_multiple_blockers,
