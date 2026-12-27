@@ -592,7 +592,7 @@ def test_audit_api_scheduler_regressions() -> Generator[Any, Any, Any]:
     entity.lag = 1.0
     entity.inactive_since = time.monotonic() - 0.1
     scheduler.add(probe)
-    check(entity.lag < 0.001 and entity.inactive_since is None, 'EEVDF did not decay lag for a blocked task')
+    check(entity.lag < 0.001 and cast('Any', entity.inactive_since) is None, 'EEVDF did not decay lag for a blocked task')
     report('audit API and scheduler regressions', 'Yieldable data and EEVDF sleeper state/decay')
 
 def test_nested_current_task_restore() -> Generator[Any, Any, Any]:
