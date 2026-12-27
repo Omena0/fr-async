@@ -589,6 +589,7 @@ def test_nested_current_task_restore() -> Generator[Any, Any, Any]:
     loop.schedule(Task(lambda: None))
     loop.run_one()
     check(Task.get_current() is current, 'Nested run_one did not restore the outer current task')
+    yield None
     report('nested current task restoration', 'outer task context survived nested run_one')
 
 def test_sleep_edges() -> Generator[Any, Any, Any]:
