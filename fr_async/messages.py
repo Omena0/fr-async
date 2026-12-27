@@ -43,7 +43,7 @@ def register_event(self: MessageWithSocket, task: Task, event: int):
 # Event loop messaging base classes
 class Message:
     """Base class for values yielded to the event loop to request an operation."""
-    __slots__ = ('_callbacks', '_collect_result', '_pending_count', '_registered', '_resolved', 'timeout')
+    __slots__ = ('_callbacks', '_collect_exception', '_collect_result', '_pending_count', '_registered', '_resolved', 'timeout')
 
     _type = 'None'
     _reg_type = 'None'
@@ -53,6 +53,7 @@ class Message:
         self._resolved = False
         self._pending_count = 1
         self._callbacks: list[Callable[[Message], Any]] = []
+        self._collect_exception: BaseException | None = None
         self._collect_result: Any = None
         self._registered = False
         self.timeout: float | None = timeout
@@ -116,6 +117,7 @@ class BackgroundMessage(Message):
     def task_completed(self, target: Task, waiter: Task) -> None:
         """Resolve a task joiner with the completed task's result."""
         self._collect_result = target.result
+        self._collect_exception = target.exception
         self.resolve([])
         if target.exception is not None:
             waiter.throw_value(target.exception)
@@ -384,6 +386,7 @@ class TaskJoin[T](BackgroundMessage, YieldTypeIs[ReturnsAfter[None, T]]):
         'Return an existing result or register this task as a joiner.'
         if self.target.done:
             self._collect_result = self.target.result
+            self._collect_exception = self.target.exception
             if self.target.exception is not None:
                 task.throw_value(self.target.exception)
             else:
@@ -468,7 +471,7 @@ class Collect[T=Any](BackgroundMessage, YieldTypeIs[list[T] | Generator[T]]):
             return
         if self._registered and self.loop is not None:
             self.loop.pending -= 1
-        self._item_completed(index, message._collect_result, None, waiter)
+        self._item_completed(index, message._collect_result, message._collect_exception, waiter)
         if self.loop is not None and waiter.is_ready:
             self.loop.schedule(waiter)
 
