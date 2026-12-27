@@ -1,7 +1,7 @@
 # `AsCompleted`
 
-Submits several [ToThread](to-thread.md) operations and exposes their results
-as an iterator in completion order.
+Submits [ToThread](to-thread.md) and [ToProcess](to-process.md) operations,
+plus tasks, and exposes their results as an iterator in completion order.
 
 **Source:** [fr_async/messages.py:240](fr_async/messages.py:240)
 
@@ -20,15 +20,15 @@ class AsCompleted[T](
         ...
 ```
 
-Pass one `ToThread` message per operation. All operations are submitted when
-the message is registered. With no operations, it resolves immediately and
+Pass one `ToThread` or `ToProcess` message per operation. All operations are
+submitted when the message is registered; each uses its own backend. With no operations, it resolves immediately and
 returns an empty iterator.
 
 ## Public methods
 
 ### `register`
 
-Submits every operation to the event loop's thread pool. Each completion is
+Submits every operation to the event loop's respective executor. Each completion is
 queued as it arrives.
 
 ### `receive`
